@@ -271,6 +271,19 @@ func TestAcademicManager_AttendanceRoster(t *testing.T) {
 		t.Errorf("expected all attended message in: %s", allTxt)
 	}
 
+	// Privacy/Discord/WA absentees-only roster omits attendees list and keeps absentees.
+	privTxt := formatRosterText(course, "TESTKEY123", attendees, absentees, total, true)
+	if !strings.Contains(privTxt, "2 / 30 Mahasiswa Hadir") || !strings.Contains(privTxt, "Belum Presensi (1)") || !strings.Contains(privTxt, "Citra Dewi") {
+		t.Errorf("expected absentees-only roster to keep summary and absentees, got: %s", privTxt)
+	}
+	if strings.Contains(privTxt, "Daftar Mahasiswa Hadir") || strings.Contains(privTxt, "Ahmad Fauzi") {
+		t.Errorf("expected absentees-only roster to omit attendees list, got: %s", privTxt)
+	}
+	privAllTxt := formatRosterText(course, "ALLKEY", allAttended, nil, 30, true)
+	if !strings.Contains(privAllTxt, "Semua mahasiswa sudah hadir") || strings.Contains(privAllTxt, "Daftar Mahasiswa Hadir") {
+		t.Errorf("unexpected absentees-only all-attended output: %s", privAllTxt)
+	}
+
 	// Format roster text with >100 attendees and >100 absentees
 	largeList := make([]RosterItem, 120)
 	for i := range largeList {

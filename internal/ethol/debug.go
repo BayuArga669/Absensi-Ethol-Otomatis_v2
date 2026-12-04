@@ -59,7 +59,7 @@ func (s *Scanner) handleDebug(ctx context.Context) string {
 			cStats.SchedulesCount, cStats.ExamsCount, cStats.TasksCount, cStats.MaterialsCount, cStats.VideosCount, cStats.AttendanceCount, cStats.ProcessedNotifs)
 	}
 
-	if isDiscordMode(ctx) {
+	if isPrivacyMode(ctx) {
 		dcMode := "Pantau Jadwal"
 		if status.ScanPlan.InWindow {
 			dcMode = "Kelas Berlangsung"

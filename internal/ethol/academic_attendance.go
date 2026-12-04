@@ -182,8 +182,16 @@ func (am *AcademicManager) GetAttendanceRoster(ctx context.Context, c Course, ke
 }
 
 func FormatRosterText(c Course, key string, attendees, absentees []RosterItem, totalEnrolled int) string {
+	return formatRosterText(c, key, attendees, absentees, totalEnrolled, false)
+}
+
+func formatRosterText(c Course, key string, attendees, absentees []RosterItem, totalEnrolled int, absenteesOnly bool) string {
 	var sb strings.Builder
-	sb.Grow((len(attendees)+len(absentees))*64 + 256)
+	estimated := len(absentees) * 64
+	if !absenteesOnly {
+		estimated += len(attendees) * 64
+	}
+	sb.Grow(estimated + 256)
 	totalStr := ""
 	if totalEnrolled > 0 {
 		totalStr = fmt.Sprintf(" / %d", totalEnrolled)
@@ -198,58 +206,44 @@ func FormatRosterText(c Course, key string, attendees, absentees []RosterItem, t
 		return sb.String()
 	}
 
-	if len(attendees) == 0 {
-		sb.WriteString("Belum ada mahasiswa yang tercatat hadir.\n\n")
-	} else {
-		fmt.Fprintf(&sb, "<b>Daftar Mahasiswa Hadir (%d):</b>\n", len(attendees))
-		limit := len(attendees)
-		if limit > 100 {
-			limit = 100
+	if !absenteesOnly {
+		if len(attendees) == 0 {
+			sb.WriteString("Belum ada mahasiswa yang tercatat hadir.\n\n")
+		} else {
+			fmt.Fprintf(&sb, "<b>Daftar Mahasiswa Hadir (%d):</b>\n", len(attendees))
+			formatRosterItems(&sb, attendees)
+			sb.WriteString("\n\n")
 		}
-		for i := 0; i < limit; i++ {
-			a := attendees[i]
-			nrp := html.EscapeString(a.NRP)
-			nama := html.EscapeString(a.Nama)
-			if nrp != "" && nama != "" {
-				fmt.Fprintf(&sb, "%d. %s - <b>%s</b>\n", i+1, nrp, nama)
-			} else if nrp != "" {
-				fmt.Fprintf(&sb, "%d. <code>%s</code>\n", i+1, nrp)
-			} else {
-				fmt.Fprintf(&sb, "%d. <b>%s</b>\n", i+1, nama)
-			}
-		}
-		if len(attendees) > 100 {
-			fmt.Fprintf(&sb, "\n<i>... dan %d mahasiswa lainnya</i>", len(attendees)-100)
-		}
-		sb.WriteString("\n\n")
 	}
 
 	if len(absentees) > 0 {
 		fmt.Fprintf(&sb, "⏳ <b>Belum Presensi (%d):</b>\n", len(absentees))
-		limit := len(absentees)
-		if limit > 100 {
-			limit = 100
-		}
-		for i := 0; i < limit; i++ {
-			a := absentees[i]
-			nrp := html.EscapeString(a.NRP)
-			nama := html.EscapeString(a.Nama)
-			if nrp != "" && nama != "" {
-				fmt.Fprintf(&sb, "%d. %s - <b>%s</b>\n", i+1, nrp, nama)
-			} else if nrp != "" {
-				fmt.Fprintf(&sb, "%d. <code>%s</code>\n", i+1, nrp)
-			} else {
-				fmt.Fprintf(&sb, "%d. <b>%s</b>\n", i+1, nama)
-			}
-		}
-		if len(absentees) > 100 {
-			fmt.Fprintf(&sb, "\n<i>... dan %d mahasiswa lainnya</i>", len(absentees)-100)
-		}
-	} else if len(attendees) > 0 && totalEnrolled > 0 && len(attendees) >= totalEnrolled {
+		formatRosterItems(&sb, absentees)
+	} else if len(attendees) > 0 && (absenteesOnly || (totalEnrolled > 0 && len(attendees) >= totalEnrolled)) {
 		sb.WriteString("✅ <b>Semua mahasiswa sudah hadir.</b>")
 	}
 
 	return strings.TrimSpace(sb.String())
+}
+
+func formatRosterItems(sb *strings.Builder, items []RosterItem) {
+	limit := min(len(items), 100)
+	for i := 0; i < limit; i++ {
+		a := items[i]
+		nrp := html.EscapeString(strings.TrimSpace(a.NRP))
+		nama := html.EscapeString(strings.TrimSpace(a.Nama))
+		switch {
+		case nrp != "" && nama != "":
+			fmt.Fprintf(sb, "%d. %s - <b>%s</b>\n", i+1, nrp, nama)
+		case nrp != "":
+			fmt.Fprintf(sb, "%d. <code>%s</code>\n", i+1, nrp)
+		default:
+			fmt.Fprintf(sb, "%d. <b>%s</b>\n", i+1, nama)
+		}
+	}
+	if len(items) > 100 {
+		fmt.Fprintf(sb, "\n<i>... dan %d mahasiswa lainnya</i>", len(items)-100)
+	}
 }
 
 func (am *AcademicManager) FormatAttendanceStatsText(ctx context.Context, now time.Time, tahun, semester, studentID int, courses []Course) (string, error) {

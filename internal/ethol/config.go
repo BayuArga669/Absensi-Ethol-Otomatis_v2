@@ -24,6 +24,14 @@ type Config struct {
 	DiscordChannelID        string
 	DiscordAllowedUserIDs   []string
 	DiscordPrefix           string
+	WhatsAppEnabled         bool
+	WhatsAppChatJID         string
+	WhatsAppAllowedUsers    []string
+	WhatsAppPhone           string
+	WhatsAppPrefix          string
+	WhatsAppDBPath          string
+	WhatsAppPrivacyMode     bool
+	WhatsAppAllowAllChats   bool
 	HealthAddr              string
 }
 
@@ -140,9 +148,23 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	discordPrefix := resolveValue(override.DiscordPrefix, "DISCORD_PREFIX", env)
-	if strings.TrimSpace(discordPrefix) == "" {
-		discordPrefix = "!"
+	discordPrefix := resolveCommandPrefix(override.DiscordPrefix, "DISCORD_PREFIX", env)
+
+	whatsappAllowedUsers, err := resolveWhatsAppAllowedUsers("WHATSAPP_ALLOWED_USERS", env)
+	if err != nil {
+		return nil, err
+	}
+	whatsappChatJID := strings.TrimSpace(resolveValue(override.WhatsAppChatJID, "WHATSAPP_CHAT_JID", env))
+	whatsappPhone := strings.TrimSpace(resolveValue(override.WhatsAppPhone, "WHATSAPP_PHONE", env))
+	whatsappEnabled := override.WhatsAppEnabled || parseBool(resolveValue("", "WHATSAPP_ENABLED", env)) || whatsappChatJID != "" || whatsappPhone != ""
+	whatsappPrefix := resolveCommandPrefix(override.WhatsAppPrefix, "WHATSAPP_PREFIX", env)
+	whatsappPrivacyMode := true
+	if rawPrivacy := strings.TrimSpace(resolveValue("", "WHATSAPP_PRIVACY_MODE", env)); rawPrivacy != "" {
+		whatsappPrivacyMode = parseBool(rawPrivacy)
+	}
+	whatsappAllowAllChats := whatsappPrivacyMode || override.WhatsAppAllowAllChats
+	if rawAllowAll := strings.TrimSpace(resolveValue("", "WHATSAPP_ALLOW_ALL_CHATS", env)); rawAllowAll != "" {
+		whatsappAllowAllChats = override.WhatsAppAllowAllChats || parseBool(rawAllowAll)
 	}
 
 	cfg := &Config{
@@ -157,7 +179,15 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 		DiscordToken:            resolveValue(override.DiscordToken, "DISCORD_TOKEN", env),
 		DiscordChannelID:        strings.TrimSpace(resolveValue(override.DiscordChannelID, "DISCORD_CHANNEL_ID", env)),
 		DiscordAllowedUserIDs:   discordAllowedUsers,
-		DiscordPrefix:           strings.TrimSpace(discordPrefix),
+		DiscordPrefix:           discordPrefix,
+		WhatsAppEnabled:         whatsappEnabled,
+		WhatsAppChatJID:         whatsappChatJID,
+		WhatsAppAllowedUsers:    whatsappAllowedUsers,
+		WhatsAppPhone:           whatsappPhone,
+		WhatsAppPrefix:          whatsappPrefix,
+		WhatsAppDBPath:          strings.TrimSpace(resolveValue(override.WhatsAppDBPath, "WHATSAPP_DB_PATH", env)),
+		WhatsAppPrivacyMode:     whatsappPrivacyMode,
+		WhatsAppAllowAllChats:   whatsappAllowAllChats,
 		HealthAddr:              resolveValue(override.HealthAddr, "ETHOL_HEALTH_ADDR", env),
 	}
 
@@ -183,6 +213,30 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 			return nil, errors.New("DISCORD_CHANNEL_ID must be a positive snowflake integer")
 		}
 	}
+	if cfg.WhatsAppEnabled {
+		if cfg.WhatsAppChatJID == "" || strings.EqualFold(cfg.WhatsAppChatJID, "self") {
+			cfg.WhatsAppChatJID = "self"
+		} else {
+			jid, err := parseWhatsAppJID(cfg.WhatsAppChatJID)
+			if err != nil {
+				return nil, fmt.Errorf("WHATSAPP_CHAT_JID is invalid: %w", err)
+			}
+			cfg.WhatsAppChatJID = jid.String()
+		}
+		if cfg.WhatsAppPhone != "" {
+			digits, err := normalizeWhatsAppDigits(cfg.WhatsAppPhone)
+			if err != nil {
+				return nil, fmt.Errorf("WHATSAPP_PHONE is invalid: %w", err)
+			}
+			cfg.WhatsAppPhone = digits
+		}
+		if !cfg.WhatsAppPrivacyMode && strings.HasSuffix(cfg.WhatsAppChatJID, "@g.us") && len(cfg.WhatsAppAllowedUsers) == 0 {
+			return nil, errors.New("WHATSAPP_ALLOWED_USERS is required when WHATSAPP_PRIVACY_MODE=false in group chats")
+		}
+		if cfg.WhatsAppAllowAllChats && !cfg.WhatsAppPrivacyMode && len(cfg.WhatsAppAllowedUsers) == 0 {
+			return nil, errors.New("WHATSAPP_ALLOW_ALL_CHATS requires WHATSAPP_PRIVACY_MODE=true or WHATSAPP_ALLOWED_USERS")
+		}
+	}
 	if cfg.HealthAddr != "" {
 		if _, _, err := net.SplitHostPort(cfg.HealthAddr); err != nil {
 			return nil, fmt.Errorf("ETHOL_HEALTH_ADDR must be host:port: %w", err)
@@ -190,6 +244,35 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func resolveCommandPrefix(override, key string, fileEnv map[string]string) string {
+	prefix := strings.TrimSpace(resolveValue(override, key, fileEnv))
+	if prefix == "" {
+		return "!"
+	}
+	return prefix
+}
+
+func resolveWhatsAppAllowedUsers(key string, fileEnv map[string]string) ([]string, error) {
+	value := resolveValue("", key, fileEnv)
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	jids := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		jid, err := parseWhatsAppJID(trimmed)
+		if err != nil {
+			return nil, fmt.Errorf("%s contains invalid entry %q: %w", key, trimmed, err)
+		}
+		jids = append(jids, jid.String())
+	}
+	return jids, nil
 }
 
 func resolveSnowflakeIDs(key string, fileEnv map[string]string) ([]string, error) {

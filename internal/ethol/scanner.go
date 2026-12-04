@@ -38,11 +38,15 @@ type ScannerStatus struct {
 	FailedSubmit     uint64
 }
 
+type rosterCacheEntry struct {
+	ts  time.Time
+	msg string
+}
+
 type commandState struct {
-	mu             sync.Mutex
-	lastRelogin    time.Time
-	lastRosterTime time.Time
-	lastRosterMsg  string
+	mu          sync.Mutex
+	lastRelogin time.Time
+	roster      [2]rosterCacheEntry
 }
 
 type Scanner struct {
@@ -510,7 +514,9 @@ func (s *Scanner) scanCoursesInternal(ctx context.Context, targetCourses []Cours
 					}
 				}
 			}
-			_ = s.notifier.NotifyPresenceSuccess(ctx, res.course.CourseName(), res.course.Dosen, res.key, respText)
+			if s.notifier != nil {
+				_ = s.notifier.NotifyPresenceSuccess(ctx, res.course.CourseName(), res.course.Dosen, res.key, respText)
+			}
 			attendedCount++
 		} else {
 			slog.Warn("Presence response status not recognized as success", "course", res.course.CourseName(), "msg", msg)
@@ -522,8 +528,10 @@ func (s *Scanner) scanCoursesInternal(ctx context.Context, targetCourses []Cours
 	}
 
 	s.cmdState.mu.Lock()
-	if !s.cmdState.lastRosterTime.IsZero() && time.Since(s.cmdState.lastRosterTime) >= 20*time.Second {
-		s.cmdState.lastRosterMsg = ""
+	for i := range s.cmdState.roster {
+		if !s.cmdState.roster[i].ts.IsZero() && time.Since(s.cmdState.roster[i].ts) >= 20*time.Second {
+			s.cmdState.roster[i].msg = ""
+		}
 	}
 	s.cmdState.mu.Unlock()
 

@@ -670,8 +670,8 @@ func TestScanner_DiscordPrivacyAndTelegramUnchanged(t *testing.T) {
 		t.Fatalf("Telegram /whoami should expose user info, got:\n%s", who)
 	}
 
-	// Discord mode hides personal data and auto-presence terminology.
-	dcCtx := withDiscordMode(tgCtx)
+	// Privacy mode hides personal data and auto-presence terminology.
+	dcCtx := withPrivacyMode(tgCtx)
 	dcStatus := scanner.HandleTelegramCommand(dcCtx, "/status")
 	for _, forbidden := range []string{"Pengguna", "Budi Santoso", "3120600001", "Aktivitas Scan", "Total Tersimpan", "Background Sweep", "sesi baru"} {
 		if strings.Contains(dcStatus, forbidden) {

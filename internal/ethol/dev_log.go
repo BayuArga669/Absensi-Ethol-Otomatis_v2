@@ -45,6 +45,14 @@ func devLogDiscordCommand(channelID string, cmd string, dur time.Duration, reply
 	slog.Debug("dev: discord command handled", "channel_id", channelID, "cmd", cmd, "duration", dur, "reply_len", replyLen)
 }
 
+func devLogWhatsAppCommand(chatJID string, cmd string, dur time.Duration, replyLen int, err error) {
+	if err != nil {
+		slog.Debug("dev: whatsapp command failed", "chat_jid", chatJID, "cmd", cmd, "duration", dur, "error", err)
+		return
+	}
+	slog.Debug("dev: whatsapp command handled", "chat_jid", chatJID, "cmd", cmd, "duration", dur, "reply_len", replyLen)
+}
+
 func redactDevURL(rawURL string) string {
 	for _, key := range []string{"token", "key", "password", "secret"} {
 		if i := strings.Index(rawURL, key+"="); i >= 0 {

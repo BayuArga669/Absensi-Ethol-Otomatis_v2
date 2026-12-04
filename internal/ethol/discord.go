@@ -23,7 +23,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/net/html"
 	"golang.org/x/net/websocket"
 )
 
@@ -157,7 +156,7 @@ func (dn *DiscordNotifier) NotifyPresenceSuccess(ctx context.Context, mkName, do
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	msg := formatDiscordPresenceActiveHTML(mkName, dosen)
+	msg := formatPrivacyPresenceActiveHTML("@everyone", mkName, dosen)
 	if err := dn.sendMarkdownToChannel(c, dn.channelID, htmlToDiscordMarkdown(msg), "", true); err != nil {
 		slog.Error("Failed to send Discord notification", "kind", "presence", "error", err)
 		return err
@@ -186,7 +185,7 @@ func (dn *DiscordNotifier) NotifyAuthFailure(ctx context.Context, err error) err
 }
 
 func (dn *DiscordNotifier) NotifyStartup(ctx context.Context, info StartupInfo) error {
-	return dn.sendNotification(ctx, formatDiscordStartupHTML(info), "startup")
+	return dn.sendNotification(ctx, formatPrivacyStartupHTML(info, "Discord Bot"), "startup")
 }
 
 func (dn *DiscordNotifier) sendNotification(ctx context.Context, htmlText, kind string) error {
@@ -905,7 +904,7 @@ func (dn *DiscordNotifier) processMessage(ctx context.Context, msg dcMessageCrea
 
 	cmdStart := time.Now()
 	cmdCtx, cancel := context.WithTimeout(ctx, discordCommandTimeout)
-	cmdCtx = withDiscordMode(cmdCtx)
+	cmdCtx = withPrivacyMode(cmdCtx)
 	cmdCtx = withDocumentSender(cmdCtx, func(sendCtx context.Context, filename string, content []byte, caption string) error {
 		return dn.SendDocumentToChannel(sendCtx, msg.ChannelID, filename, content, caption)
 	})
@@ -944,222 +943,15 @@ func parseDiscordCommand(content, prefix, botUserID string) string {
 		}
 	}
 
-	if mentioned && text == "" {
-		return "/help"
-	}
-
-	if prefix != "" && strings.HasPrefix(text, prefix) {
-		rest := strings.TrimSpace(text[len(prefix):])
-		if rest == "" {
-			if mentioned {
-				return "/unknown"
-			}
-			return ""
-		}
-		fields := strings.Fields(rest)
-		word := strings.ToLower(fields[0])
-		if alias, ok := commandTextAliases[word]; ok {
-			return alias
-		}
-		return "/" + word
-	}
-
-	if strings.HasPrefix(text, "/") {
-		fields := strings.Fields(text)
-		if len(fields) == 0 {
-			return ""
-		}
-		word := strings.ToLower(fields[0])
-		if idx := strings.IndexByte(word, '@'); idx != -1 {
-			word = word[:idx]
-		}
-		if alias, ok := commandTextAliases[strings.TrimPrefix(word, "/")]; ok {
-			return alias
-		}
-		return word
-	}
-
-	if alias, ok := commandTextAliases[strings.ToLower(text)]; ok {
-		return alias
-	}
-	if mentioned {
-		return "/unknown"
-	}
-	return ""
+	return parsePrefixedCommand(text, prefix, mentioned)
 }
 
 func formatDiscordCommandReply(rawHTML, prefix string) string {
-	md := htmlToDiscordMarkdown(rawHTML)
-	if prefix == "" || prefix == "/" {
-		return md
-	}
-	replacer := strings.NewReplacer(
-		"\n• /", "\n• "+prefix,
-		"Ketik /", "Ketik "+prefix,
-		"Gunakan /", "Gunakan "+prefix,
-		"lakukan /relogin", "lakukan "+prefix+"relogin",
-	)
-	return replacer.Replace(md)
+	return rewriteCommandPrefix(htmlToDiscordMarkdown(rawHTML), prefix)
 }
 
 // htmlToDiscordMarkdown converts ETHOL's Telegram-flavored HTML subset into
 // Discord Markdown, preserving emphasis, code spans, links, and blockquotes.
 func htmlToDiscordMarkdown(raw string) string {
-	if raw == "" || !strings.ContainsAny(raw, "<&") {
-		return raw
-	}
-
-	z := html.NewTokenizer(strings.NewReader(raw))
-	var (
-		out             bytes.Buffer
-		linkBuf         strings.Builder
-		inLink          bool
-		linkHref        string
-		inBlockquote    int
-		needQuotePrefix bool
-	)
-	out.Grow(len(raw))
-
-	writeText := func(s string) {
-		if s == "" {
-			return
-		}
-		if inBlockquote == 0 {
-			out.WriteString(s)
-			return
-		}
-		for i := 0; i < len(s); i++ {
-			if needQuotePrefix && s[i] != '\n' {
-				out.WriteString("> ")
-				needQuotePrefix = false
-			}
-			out.WriteByte(s[i])
-			if s[i] == '\n' {
-				needQuotePrefix = true
-			}
-		}
-	}
-
-	trimLineIndent := func() {
-		buf := out.Bytes()
-		n := len(buf)
-		for n > 0 && (buf[n-1] == ' ' || buf[n-1] == '\t') {
-			n--
-		}
-		out.Truncate(n)
-	}
-
-	for {
-		tt := z.Next()
-		switch tt {
-		case html.ErrorToken:
-			if inLink {
-				label := strings.TrimSpace(linkBuf.String())
-				if linkHref != "" && label != "" && label != linkHref {
-					writeText("[" + label + "](" + linkHref + ")")
-				} else if linkHref != "" {
-					writeText(linkHref)
-				} else {
-					writeText(label)
-				}
-			}
-			return out.String()
-
-		case html.TextToken:
-			txt := string(z.Text())
-			if inLink {
-				linkBuf.WriteString(txt)
-			} else {
-				writeText(txt)
-			}
-
-		case html.StartTagToken, html.SelfClosingTagToken:
-			tagBytes, hasAttr := z.TagName()
-			tag := string(tagBytes)
-			switch tag {
-			case "b", "strong":
-				if !inLink {
-					writeText("**")
-				}
-			case "i", "em":
-				if !inLink {
-					writeText("*")
-				}
-			case "code":
-				if !inLink {
-					writeText("`")
-				}
-			case "pre":
-				if !inLink {
-					writeText("```\n")
-				}
-			case "br":
-				if inLink {
-					linkBuf.WriteByte('\n')
-				} else {
-					writeText("\n")
-				}
-			case "blockquote":
-				if !inLink {
-					trimLineIndent()
-					inBlockquote++
-					needQuotePrefix = true
-				}
-			case "a":
-				href := ""
-				for hasAttr {
-					k, v, more := z.TagAttr()
-					if string(k) == "href" {
-						href = string(v)
-					}
-					hasAttr = more
-				}
-				inLink = true
-				linkHref = href
-				linkBuf.Reset()
-			}
-
-		case html.EndTagToken:
-			tagBytes, _ := z.TagName()
-			tag := string(tagBytes)
-			switch tag {
-			case "b", "strong":
-				if !inLink {
-					writeText("**")
-				}
-			case "i", "em":
-				if !inLink {
-					writeText("*")
-				}
-			case "code":
-				if !inLink {
-					writeText("`")
-				}
-			case "pre":
-				if !inLink {
-					writeText("\n```")
-				}
-			case "blockquote":
-				if !inLink && inBlockquote > 0 {
-					inBlockquote--
-					needQuotePrefix = false
-				}
-			case "a":
-				if inLink {
-					label := strings.TrimSpace(linkBuf.String())
-					inLink = false
-					switch {
-					case linkHref == "":
-						writeText(label)
-					case label == "" || label == linkHref:
-						writeText(linkHref)
-					default:
-						writeText("[" + label + "](" + linkHref + ")")
-					}
-					linkHref = ""
-					linkBuf.Reset()
-				}
-			}
-		}
-	}
+	return htmlToChatMarkdown(raw, "**", "*", true)
 }

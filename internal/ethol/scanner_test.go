@@ -383,7 +383,7 @@ func TestScanner_MaterialsAndRosterCommands(t *testing.T) {
 		t.Errorf("unexpected /materi response: %s", materiResp)
 	}
 
-	// 3. Test /presensi_kelas command with active class
+	// 3. Test /presensi_kelas command with active class (Telegram full vs Privacy absentees-only)
 	rosterResp := scanner.HandleTelegramCommand(ctx, "/presensi_kelas")
 	if !strings.Contains(rosterResp, "Algoritma &amp; Pemrograman") ||
 		!strings.Contains(rosterResp, "active-key-501") ||
@@ -392,6 +392,16 @@ func TestScanner_MaterialsAndRosterCommands(t *testing.T) {
 		!strings.Contains(rosterResp, "Belum Presensi (1)") ||
 		!strings.Contains(rosterResp, "Dewi") {
 		t.Errorf("unexpected /presensi_kelas response: %s", rosterResp)
+	}
+	privRosterResp := scanner.HandleTelegramCommand(withPrivacyMode(ctx), "/presensi_kelas")
+	if !strings.Contains(privRosterResp, "Belum Presensi (1)") || !strings.Contains(privRosterResp, "Dewi") {
+		t.Errorf("expected Discord/WA /presensi_kelas to include absentees, got: %s", privRosterResp)
+	}
+	if strings.Contains(privRosterResp, "Budi") || strings.Contains(privRosterResp, "Daftar Mahasiswa Hadir") {
+		t.Errorf("expected Discord/WA /presensi_kelas to omit attendees list, got: %s", privRosterResp)
+	}
+	if tgCached := scanner.HandleTelegramCommand(ctx, "/presensi_kelas"); !strings.Contains(tgCached, "Budi") {
+		t.Errorf("expected Telegram roster cache to stay independent from privacy mode, got: %s", tgCached)
 	}
 
 	// 4. Test presence success notification includes roster count
@@ -1184,5 +1194,69 @@ func TestScanner_NotifyStartup(t *testing.T) {
 	nilScanner := NewScanner(auth, courses, presence, academic, state, nil, 4)
 	if err := nilScanner.NotifyStartup(context.Background(), "v1.0.0"); err != nil {
 		t.Errorf("expected nil error for nil notifier, got: %v", err)
+	}
+}
+
+func TestScanner_NilNotifierSafe(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/auth/cas-redirect":
+			http.Redirect(w, r, "/cas/login?service=test", http.StatusFound)
+		case "/cas/login":
+			if r.Method == http.MethodGet {
+				w.Header().Set("Content-Type", "text/html")
+				fmt.Fprint(w, `<form id="fm1" action="/cas/login" method="post"><input name="username"/><input name="password"/></form>`)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "ETHOL_SESS", Value: "ok", Path: "/"})
+			http.Redirect(w, r, "/api/auth/validasi-token", http.StatusFound)
+		case "/api/auth/validasi-token":
+			w.Write([]byte(`{"nomor":1001,"nama":"Budi","nipnrp":"3120600001"}`))
+		case "/api/auth/config":
+			w.Write([]byte(`{"tahun_aktif":2024,"semester_aktif":1}`))
+		case "/api/kuliah":
+			w.Write([]byte(`[{"nomor":501,"jenisSchema":0,"dosen":"Dr. Tech","matakuliah":{"nama":"Logika Digital"}}]`))
+		case "/api/presensi/aktif-kuliah":
+			w.Write([]byte(`[{"key":"key-501"}]`))
+		case "/api/presensi/mahasiswa":
+			w.Write([]byte(`{"sukses":true,"pesan":"Presensi berhasil"}`))
+		case "/api/presensi/riwayat":
+			w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewHTTPClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := NewAuthManager(client, server.URL, "budi", "pass")
+	courses := NewCourseManager(client, server.URL, 5*time.Minute)
+	academic := NewAcademicManager(client, server.URL, 5*time.Minute)
+	presence := NewPresenceEngine(client, server.URL)
+	state, err := NewStateManager(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := NewScanner(auth, courses, presence, academic, state, nil, 2)
+	attended, err := s.ScanOnce(context.Background())
+	if err != nil {
+		t.Fatalf("ScanOnce with nil notifier failed: %v", err)
+	}
+	if attended != 1 {
+		t.Fatalf("expected attended=1 with nil notifier, got %d", attended)
+	}
+
+	if reply := s.HandleTelegramCommand(context.Background(), "/export"); !strings.Contains(reply, "tidak dikonfigurasi") {
+		t.Fatalf("expected clean error reply on /export without notifier, got %q", reply)
+	}
+
+	re := NewReminderEngine(auth, courses, academic, nil)
+	if sent := re.CheckOnce(context.Background()); sent != 0 {
+		t.Fatalf("expected 0 reminders sent for nil notifier, got %d", sent)
 	}
 }

@@ -61,7 +61,7 @@ func (re *ReminderEngine) Run(ctx context.Context, interval time.Duration) {
 // CheckOnce sends any due reminders and returns how many were sent. Sent keys
 // are deduplicated in memory; a restart may resend at most one reminder.
 func (re *ReminderEngine) CheckOnce(ctx context.Context) int {
-	if re.academic == nil || re.courses == nil {
+	if re.notifier == nil || re.academic == nil || re.courses == nil {
 		return 0
 	}
 	if re.auth != nil {

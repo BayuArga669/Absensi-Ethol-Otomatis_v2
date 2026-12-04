@@ -16,7 +16,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return "🏓 Pong!"
 
 	case "/help", "/start":
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "🤖 <b>ETHOL Bot</b>\n\n" +
 				"Perintah yang tersedia:\n" +
 				"• /status - Status layanan dan sistem\n" +
@@ -84,7 +84,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 			activeCourseStr = html.EscapeString(status.ActiveCourse)
 		}
 
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			dcMode := "Pantau Jadwal"
 			if status.ScanPlan.InWindow {
 				dcMode = "Kelas Berlangsung"
@@ -160,7 +160,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return s.handleDebug(ctx)
 
 	case "/pause":
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
 		}
 		if s.presence == nil {
@@ -170,7 +170,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return "⏸️ <b>Scanning Otomatis Dijeda</b>\nBot tidak akan melakukan scanning secara otomatis. Ketik /resume untuk mengaktifkan kembali."
 
 	case "/resume":
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
 		}
 		if s.presence == nil {
@@ -180,7 +180,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return "▶️ <b>Scanning Otomatis Dilanjutkan</b>\nBot akan kembali melakukan scanning sesuai jadwal."
 
 	case "/whoami":
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
 		}
 		user := s.auth.User()
@@ -229,7 +229,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return strings.TrimRight(b.String(), "\n")
 
 	case "/today":
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
 		}
 		if s.presence == nil || s.state == nil {
@@ -262,7 +262,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return strings.TrimRight(b.String(), "\n")
 
 	case "/check":
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
 		}
 		if s.presence == nil {
@@ -401,14 +401,20 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		if s.academic == nil || s.presence == nil {
 			return "❌ Fitur presensi kelas tidak tersedia."
 		}
+		absenteesOnly := isPrivacyMode(ctx)
+		slot := 0
+		if absenteesOnly {
+			slot = 1
+		}
 		s.cmdState.mu.Lock()
-		if !s.cmdState.lastRosterTime.IsZero() {
-			if time.Since(s.cmdState.lastRosterTime) < 20*time.Second && s.cmdState.lastRosterMsg != "" {
-				cachedMsg := s.cmdState.lastRosterMsg
+		entry := &s.cmdState.roster[slot]
+		if !entry.ts.IsZero() {
+			if time.Since(entry.ts) < 20*time.Second && entry.msg != "" {
+				cachedMsg := entry.msg
 				s.cmdState.mu.Unlock()
 				return cachedMsg
 			}
-			s.cmdState.lastRosterMsg = ""
+			entry.msg = ""
 		}
 		s.cmdState.mu.Unlock()
 
@@ -423,7 +429,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 				if checkErr == nil && open && key != "" {
 					attendees, absentees, total, rErr := s.academic.GetAttendanceRoster(ctx, c, key)
 					if rErr == nil {
-						activeReports = append(activeReports, FormatRosterText(c, key, attendees, absentees, total))
+						activeReports = append(activeReports, formatRosterText(c, key, attendees, absentees, total, absenteesOnly))
 					}
 				}
 			}
@@ -443,8 +449,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 			return fmt.Sprintf("❌ <b>Gagal Mengambil Presensi Kelas:</b> %s", html.EscapeString(err.Error()))
 		}
 		s.cmdState.mu.Lock()
-		s.cmdState.lastRosterTime = time.Now()
-		s.cmdState.lastRosterMsg = msg
+		s.cmdState.roster[slot] = rosterCacheEntry{ts: time.Now(), msg: msg}
 		s.cmdState.mu.Unlock()
 		return msg
 
@@ -552,7 +557,7 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		s.cmdState.lastRelogin = time.Now()
 		s.cmdState.mu.Unlock()
 
-		if isDiscordMode(ctx) {
+		if isPrivacyMode(ctx) {
 			return "🔄 <b>Relogin Berhasil!</b>\nSesi ETHOL berhasil diperbarui."
 		}
 

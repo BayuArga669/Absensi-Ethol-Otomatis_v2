@@ -107,6 +107,11 @@ func run() error {
 	discordToken := flag.String("discord-token", "", "Discord bot token")
 	discordChannelID := flag.String("discord-channel-id", "", "Discord channel ID")
 	discordPrefix := flag.String("discord-prefix", "", "Discord command prefix (default: !)")
+	whatsappEnabled := flag.Bool("whatsapp", false, "Enable WhatsApp bot notifications and commands")
+	whatsappChatJID := flag.String("whatsapp-chat-jid", "", "WhatsApp target JID or phone number (or \"self\")")
+	whatsappPhone := flag.String("whatsapp-phone", "", "WhatsApp phone number for 8-digit pairing code login")
+	whatsappPrefix := flag.String("whatsapp-prefix", "", "WhatsApp command prefix (default: !)")
+	whatsappDBPath := flag.String("whatsapp-db", "", "Path to WhatsApp SQLite session database")
 	flag.Parse()
 
 	if *showVersion {
@@ -128,6 +133,11 @@ func run() error {
 		DiscordToken:            *discordToken,
 		DiscordChannelID:        *discordChannelID,
 		DiscordPrefix:           *discordPrefix,
+		WhatsAppEnabled:         *whatsappEnabled,
+		WhatsAppChatJID:         *whatsappChatJID,
+		WhatsAppPhone:           *whatsappPhone,
+		WhatsAppPrefix:          *whatsappPrefix,
+		WhatsAppDBPath:          *whatsappDBPath,
 	})
 	if err != nil {
 		slog.Error("Failed to load configuration", "path", *configPath, "error", err)
@@ -152,6 +162,7 @@ func run() error {
 		notifiers  []ethol.Notifier
 		tgNotifier *ethol.TelegramNotifier
 		dcNotifier *ethol.DiscordNotifier
+		waNotifier *ethol.WhatsAppNotifier
 	)
 	if cfg.TelegramToken != "" && cfg.TelegramChatID != "" {
 		tgNotifier = ethol.NewTelegramNotifier(client, "", cfg.TelegramToken, cfg.TelegramChatID)
@@ -164,6 +175,27 @@ func run() error {
 		dcNotifier = ethol.NewDiscordNotifier(client, "", "", cfg.DiscordToken, cfg.DiscordChannelID, cfg.DiscordPrefix)
 		dcNotifier.SetAllowedUsers(cfg.DiscordAllowedUserIDs)
 		notifiers = append(notifiers, dcNotifier)
+	}
+	if cfg.WhatsAppEnabled {
+		waDBPath := cfg.WhatsAppDBPath
+		if waDBPath == "" {
+			waDBPath = *statePath + ".whatsapp.db"
+		}
+		waNotifier, err = ethol.NewWhatsAppNotifier(ctx, ethol.WhatsAppConfig{
+			DBPath:        waDBPath,
+			TargetJID:     cfg.WhatsAppChatJID,
+			Phone:         cfg.WhatsAppPhone,
+			Prefix:        cfg.WhatsAppPrefix,
+			PrivacyMode:   cfg.WhatsAppPrivacyMode,
+			AllowAllChats: cfg.WhatsAppAllowAllChats,
+		})
+		if err != nil {
+			slog.Error("Failed to initialize WhatsApp notifier", "error", err)
+			return err
+		}
+		waNotifier.SetAllowedUsers(cfg.WhatsAppAllowedUsers)
+		defer func() { _ = waNotifier.Close() }()
+		notifiers = append(notifiers, waNotifier)
 	}
 	notifier := ethol.CombineNotifiers(notifiers...)
 
@@ -225,6 +257,9 @@ func run() error {
 	}
 	if dcNotifier != nil {
 		go dcNotifier.StartGateway(ctx, scanner.HandleTelegramCommand)
+	}
+	if waNotifier != nil {
+		go waNotifier.Start(ctx, scanner.HandleTelegramCommand)
 	}
 	if notifier != nil {
 		go academic.StartNotificationPoller(ctx, 30*time.Second, auth.EnsureSession, nil, func(ket string) {

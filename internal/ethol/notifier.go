@@ -1,15 +1,18 @@
 package ethol
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"html"
 	"strings"
+
+	xnethtml "golang.org/x/net/html"
 )
 
 // Notifier dispatches alerts, lifecycle notifications, and exported documents
-// to a configured messaging platform (Telegram, Discord, or both).
+// to a configured messaging platform (Telegram, Discord, WhatsApp, or multiple).
 type Notifier interface {
 	SendMessage(ctx context.Context, text string) error
 	SendCommandDocument(ctx context.Context, filename string, content []byte, caption string) error
@@ -24,17 +27,17 @@ type documentSenderFunc func(ctx context.Context, filename string, content []byt
 
 type documentSenderContextKey struct{}
 
-type discordModeContextKey struct{}
+type privacyModeContextKey struct{}
 
-func withDiscordMode(ctx context.Context) context.Context {
-	return context.WithValue(ctx, discordModeContextKey{}, true)
+func withPrivacyMode(ctx context.Context) context.Context {
+	return context.WithValue(ctx, privacyModeContextKey{}, true)
 }
 
-func isDiscordMode(ctx context.Context) bool {
+func isPrivacyMode(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
-	v, _ := ctx.Value(discordModeContextKey{}).(bool)
+	v, _ := ctx.Value(privacyModeContextKey{}).(bool)
 	return v
 }
 
@@ -62,6 +65,10 @@ func normalizeNotifier(n Notifier) Notifier {
 			return nil
 		}
 	case *DiscordNotifier:
+		if v == nil {
+			return nil
+		}
+	case *WhatsAppNotifier:
 		if v == nil {
 			return nil
 		}
@@ -237,21 +244,26 @@ func formatStartupHTML(info StartupInfo, setupTag string) string {
 	return sb.String()
 }
 
-func formatDiscordPresenceActiveHTML(mkName, dosen string) string {
+func formatPrivacyPresenceActiveHTML(mentionToken, mkName, dosen string) string {
 	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
+	mention := ""
+	if trimmed := strings.TrimSpace(mentionToken); trimmed != "" {
+		mention = trimmed + " "
+	}
 	return fmt.Sprintf(
-		"📢 @everyone <b>PRESENSI SEDANG AKTIF!</b>\n\n"+
+		"📢 %s<b>PRESENSI SEDANG AKTIF!</b>\n\n"+
 			"📚 <b>Mata Kuliah:</b> %s\n"+
 			"👨‍🏫 <b>Dosen:</b> %s\n"+
 			"🕒 <b>Waktu:</b> %s\n\n"+
 			"<i>Silakan cek ETHOL dan lakukan presensi sebelum sesi ditutup.</i>",
+		mention,
 		html.EscapeString(mkName),
 		html.EscapeString(dosen),
 		waktuStr,
 	)
 }
 
-func formatDiscordStartupHTML(info StartupInfo) string {
+func formatPrivacyStartupHTML(info StartupInfo, botLabel string) string {
 	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
 	verStr := info.Version
 	if verStr == "" {
@@ -261,9 +273,227 @@ func formatDiscordStartupHTML(info StartupInfo) string {
 		"🚀 <b>ETHOL BOT AKTIF</b>\n\n"+
 			"🏷️ <b>Versi:</b> <code>%s</code>\n"+
 			"🕒 <b>Waktu Mulai:</b> %s\n"+
-			"⚙️ <b>Mode:</b> Pantau Jadwal &amp; Info Akademik [Discord Bot]\n\n"+
+			"⚙️ <b>Mode:</b> Pantau Jadwal &amp; Info Akademik [%s]\n\n"+
 			"<i>Bot siap menerima perintah dan memantau aktivitas ETHOL.</i>",
 		html.EscapeString(verStr),
 		waktuStr,
+		html.EscapeString(botLabel),
 	)
+}
+
+func parsePrefixedCommand(text, prefix string, mentioned bool) string {
+	if mentioned && text == "" {
+		return "/help"
+	}
+
+	if prefix != "" && strings.HasPrefix(text, prefix) {
+		rest := strings.TrimSpace(text[len(prefix):])
+		if rest == "" {
+			if mentioned {
+				return "/unknown"
+			}
+			return ""
+		}
+		fields := strings.Fields(rest)
+		word := strings.ToLower(fields[0])
+		if alias, ok := commandTextAliases[word]; ok {
+			return alias
+		}
+		return "/" + word
+	}
+
+	if strings.HasPrefix(text, "/") {
+		fields := strings.Fields(text)
+		if len(fields) == 0 {
+			return ""
+		}
+		word := strings.ToLower(fields[0])
+		if idx := strings.IndexByte(word, '@'); idx != -1 {
+			word = word[:idx]
+		}
+		if alias, ok := commandTextAliases[strings.TrimPrefix(word, "/")]; ok {
+			return alias
+		}
+		return word
+	}
+
+	if alias, ok := commandTextAliases[strings.ToLower(text)]; ok {
+		return alias
+	}
+	if mentioned {
+		return "/unknown"
+	}
+	return ""
+}
+
+func rewriteCommandPrefix(text, prefix string) string {
+	if prefix == "" || prefix == "/" {
+		return text
+	}
+	replacer := strings.NewReplacer(
+		"\n• /", "\n• "+prefix,
+		"Ketik /", "Ketik "+prefix,
+		"Gunakan /", "Gunakan "+prefix,
+		"lakukan /relogin", "lakukan "+prefix+"relogin",
+	)
+	return replacer.Replace(text)
+}
+
+func formatChatLink(label, href string, markdownLinks bool) string {
+	switch {
+	case href == "":
+		return label
+	case label == "" || label == href:
+		return href
+	case markdownLinks:
+		return "[" + label + "](" + href + ")"
+	default:
+		return label + " (" + href + ")"
+	}
+}
+
+// htmlToChatMarkdown converts ETHOL's Telegram-flavored HTML subset into chat
+// markdown using platform-specific bold/italic delimiters and link styling.
+func htmlToChatMarkdown(raw, boldDelim, italicDelim string, markdownLinks bool) string {
+	if raw == "" || !strings.ContainsAny(raw, "<&") {
+		return raw
+	}
+
+	z := xnethtml.NewTokenizer(strings.NewReader(raw))
+	var (
+		out             bytes.Buffer
+		linkBuf         strings.Builder
+		inLink          bool
+		linkHref        string
+		inBlockquote    int
+		needQuotePrefix bool
+	)
+	out.Grow(len(raw))
+
+	writeText := func(s string) {
+		if s == "" {
+			return
+		}
+		if inBlockquote == 0 {
+			out.WriteString(s)
+			return
+		}
+		for i := 0; i < len(s); i++ {
+			if needQuotePrefix && s[i] != '\n' {
+				out.WriteString("> ")
+				needQuotePrefix = false
+			}
+			out.WriteByte(s[i])
+			if s[i] == '\n' {
+				needQuotePrefix = true
+			}
+		}
+	}
+
+	trimLineIndent := func() {
+		buf := out.Bytes()
+		n := len(buf)
+		for n > 0 && (buf[n-1] == ' ' || buf[n-1] == '\t') {
+			n--
+		}
+		out.Truncate(n)
+	}
+
+	for {
+		tt := z.Next()
+		switch tt {
+		case xnethtml.ErrorToken:
+			if inLink {
+				writeText(formatChatLink(strings.TrimSpace(linkBuf.String()), linkHref, markdownLinks))
+			}
+			return out.String()
+
+		case xnethtml.TextToken:
+			txt := string(z.Text())
+			if inLink {
+				linkBuf.WriteString(txt)
+			} else {
+				writeText(txt)
+			}
+
+		case xnethtml.StartTagToken, xnethtml.SelfClosingTagToken:
+			tagBytes, hasAttr := z.TagName()
+			switch string(tagBytes) {
+			case "b", "strong":
+				if !inLink {
+					writeText(boldDelim)
+				}
+			case "i", "em":
+				if !inLink {
+					writeText(italicDelim)
+				}
+			case "code":
+				if !inLink {
+					writeText("`")
+				}
+			case "pre":
+				if !inLink {
+					writeText("```\n")
+				}
+			case "br":
+				if inLink {
+					linkBuf.WriteByte('\n')
+				} else {
+					writeText("\n")
+				}
+			case "blockquote":
+				if !inLink {
+					trimLineIndent()
+					inBlockquote++
+					needQuotePrefix = true
+				}
+			case "a":
+				href := ""
+				for hasAttr {
+					k, v, more := z.TagAttr()
+					if string(k) == "href" {
+						href = string(v)
+					}
+					hasAttr = more
+				}
+				inLink = true
+				linkHref = href
+				linkBuf.Reset()
+			}
+
+		case xnethtml.EndTagToken:
+			tagBytes, _ := z.TagName()
+			switch string(tagBytes) {
+			case "b", "strong":
+				if !inLink {
+					writeText(boldDelim)
+				}
+			case "i", "em":
+				if !inLink {
+					writeText(italicDelim)
+				}
+			case "code":
+				if !inLink {
+					writeText("`")
+				}
+			case "pre":
+				if !inLink {
+					writeText("\n```")
+				}
+			case "blockquote":
+				if !inLink && inBlockquote > 0 {
+					inBlockquote--
+					needQuotePrefix = false
+				}
+			case "a":
+				if inLink {
+					label := strings.TrimSpace(linkBuf.String())
+					inLink = false
+					writeText(formatChatLink(label, linkHref, markdownLinks))
+					linkHref = ""
+					linkBuf.Reset()
+				}
+			}
+		}
+	}
 }

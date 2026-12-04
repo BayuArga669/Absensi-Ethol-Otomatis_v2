@@ -3,6 +3,9 @@ credentials.json
 attended_keys.json
 attended_keys.json.*
 *.session
+*.whatsapp.db*
+*.db-shm
+*.db-wal
 *.lock
 /ethold
 *.log

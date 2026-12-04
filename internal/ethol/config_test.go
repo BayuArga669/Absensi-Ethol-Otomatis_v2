@@ -327,6 +327,108 @@ func TestParseEnvInlineComment(t *testing.T) {
 	}
 }
 
+func TestLoadConfigWhatsApp(t *testing.T) {
+	t.Run("defaults disabled with safe privacy", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "u@student.pens.ac.id")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		cfg, err := LoadConfig("missing.env")
+		if err != nil {
+			t.Fatalf("LoadConfig error: %v", err)
+		}
+		if cfg.WhatsAppEnabled {
+			t.Fatal("expected WhatsAppEnabled=false by default")
+		}
+		if !cfg.WhatsAppPrivacyMode {
+			t.Fatal("expected WhatsAppPrivacyMode=true by default")
+		}
+		if !cfg.WhatsAppAllowAllChats {
+			t.Fatal("expected WhatsAppAllowAllChats=true by default when privacy mode is enabled")
+		}
+		if cfg.WhatsAppPrefix != "!" {
+			t.Fatalf("WhatsAppPrefix = %q, want !", cfg.WhatsAppPrefix)
+		}
+	})
+
+	t.Run("self default and phone normalization", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "u@student.pens.ac.id")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("WHATSAPP_ENABLED", "true")
+		t.Setenv("WHATSAPP_PHONE", "+62 812-3456-7890")
+		t.Setenv("WHATSAPP_ALLOWED_USERS", "08123456789, 12345@lid")
+		cfg, err := LoadConfig("missing.env")
+		if err != nil {
+			t.Fatalf("LoadConfig error: %v", err)
+		}
+		if !cfg.WhatsAppEnabled || cfg.WhatsAppChatJID != "self" {
+			t.Fatalf("unexpected WhatsApp config: enabled=%v target=%q", cfg.WhatsAppEnabled, cfg.WhatsAppChatJID)
+		}
+		if cfg.WhatsAppPhone != "6281234567890" {
+			t.Fatalf("WhatsAppPhone = %q, want 6281234567890", cfg.WhatsAppPhone)
+		}
+		if len(cfg.WhatsAppAllowedUsers) != 2 || cfg.WhatsAppAllowedUsers[0] != "628123456789@s.whatsapp.net" || cfg.WhatsAppAllowedUsers[1] != "12345@lid" {
+			t.Fatalf("unexpected WhatsAppAllowedUsers: %v", cfg.WhatsAppAllowedUsers)
+		}
+	})
+
+	t.Run("group requires allowlist when privacy disabled", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "u@student.pens.ac.id")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("WHATSAPP_CHAT_JID", "120363012345678901@g.us")
+		t.Setenv("WHATSAPP_PRIVACY_MODE", "false")
+		if _, err := LoadConfig("missing.env"); err == nil {
+			t.Fatal("expected error when privacy mode disabled in group without WHATSAPP_ALLOWED_USERS")
+		}
+
+		t.Setenv("WHATSAPP_ALLOWED_USERS", "08123456789")
+		cfg, err := LoadConfig("missing.env")
+		if err != nil {
+			t.Fatalf("expected valid group config with allowlist, got: %v", err)
+		}
+		if cfg.WhatsAppPrivacyMode {
+			t.Fatal("expected WhatsAppPrivacyMode=false when explicitly disabled")
+		}
+	})
+
+	t.Run("allow all chats requires privacy mode or allowlist", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "u@student.pens.ac.id")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("WHATSAPP_ENABLED", "true")
+		t.Setenv("WHATSAPP_PRIVACY_MODE", "false")
+		cfg, err := LoadConfig("missing.env")
+		if err != nil {
+			t.Fatalf("expected non-privacy private default allowAll=false to pass, got: %v", err)
+		}
+		if cfg.WhatsAppAllowAllChats {
+			t.Fatal("expected WhatsAppAllowAllChats=false by default when privacy mode disabled")
+		}
+
+		t.Setenv("WHATSAPP_ALLOW_ALL_CHATS", "true")
+		if _, err := LoadConfig("missing.env"); err == nil {
+			t.Fatal("expected error when WHATSAPP_ALLOW_ALL_CHATS=true without privacy mode or allowlist")
+		}
+
+		t.Setenv("WHATSAPP_ALLOWED_USERS", "08123456789")
+		if _, err := LoadConfig("missing.env"); err != nil {
+			t.Fatalf("expected valid config with allowlist, got: %v", err)
+		}
+	})
+
+	t.Run("invalid target and phone rejected", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "u@student.pens.ac.id")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("WHATSAPP_CHAT_JID", "invalid-target")
+		if _, err := LoadConfig("missing.env"); err == nil {
+			t.Fatal("expected error for invalid WHATSAPP_CHAT_JID")
+		}
+
+		t.Setenv("WHATSAPP_CHAT_JID", "self")
+		t.Setenv("WHATSAPP_PHONE", "abc")
+		if _, err := LoadConfig("missing.env"); err == nil {
+			t.Fatal("expected error for invalid WHATSAPP_PHONE")
+		}
+	})
+}
+
 func BenchmarkParseEnv(b *testing.B) {
 	// ponytail: static 15-line env fixture, add file loader benchmark when env size grows
 	raw := []byte(`# Configuration for ethold
