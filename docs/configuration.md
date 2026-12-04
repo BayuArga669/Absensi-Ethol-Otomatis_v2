@@ -41,6 +41,14 @@ The table below lists all supported environment variables:
 | `DISCORD_CHANNEL_ID`         | No       | `""`    | Discord channel ID (snowflake) that receives alerts and accepts commands.                        |
 | `DISCORD_ALLOWED_USER_IDS`   | No       | `""`    | Comma-separated Discord user IDs allowed to run commands (recommended for server channels).      |
 | `DISCORD_PREFIX`             | No       | `"!"`   | Command prefix for Discord text commands (for example `!status` or `!jadwal`).                   |
+| `WHATSAPP_ENABLED`           | No       | `false` | Enable WhatsApp multi-device bot (`true`, `1`, `yes`); implied `true` if `WHATSAPP_CHAT_JID` or `WHATSAPP_PHONE` is set. |
+| `WHATSAPP_CHAT_JID`          | No       | `"self"`| Target chat when enabled: `"self"` (Note to Self), phone number, `@s.whatsapp.net`/`@lid`, or group `@g.us`. |
+| `WHATSAPP_PHONE`             | No       | `""`    | Optional phone number (e.g. `628123456789`) to generate an 8-digit pairing code instead of QR only. |
+| `WHATSAPP_ALLOWED_USERS`     | No       | `""`    | Comma-separated WhatsApp phone numbers or JIDs allowed to run commands (required if `WHATSAPP_PRIVACY_MODE=false` in groups). |
+| `WHATSAPP_PREFIX`            | No       | `"!"`   | Command prefix for WhatsApp text commands (for example `!status` or `!jadwal`).                  |
+| `WHATSAPP_DB_PATH`           | No       | `<state>.whatsapp.db` | Custom SQLite path for persisting WhatsApp device pairing keys.                      |
+| `WHATSAPP_PRIVACY_MODE`      | No       | `true`  | Hides personal student NRP/auto-presence text and tags `@all` in groups; set `false` for personal DMs. |
+| `WHATSAPP_ALLOW_ALL_CHATS`   | No       | `true` (when privacy mode) | Accept commands from any WhatsApp DM/group (instead of only `WHATSAPP_CHAT_JID`); defaults to `false` when `WHATSAPP_PRIVACY_MODE=false`. |
 | `ETHOL_HEALTH_ADDR`          | No       | `""`    | Optional local health endpoint address, e.g. `127.0.0.1:8080`.                                  |
 | `ETHOL_AUTO_PRESENCE`        | No       | `false` | Enables automated attendance scanning and submission (`true`, `1`, `yes`). Disabled by default. |
 
@@ -82,6 +90,11 @@ You can control the application using command line flags:
 | `--discord-token`               | None                 | Discord bot token.                                                    |
 | `--discord-channel-id`          | None                 | Discord channel ID (snowflake).                                       |
 | `--discord-prefix`              | `!`                  | Discord command prefix.                                               |
+| `--whatsapp`                    | `false`              | Enable WhatsApp bot notifications and commands.                       |
+| `--whatsapp-chat-jid`           | `"self"`             | Target WhatsApp JID, phone number, or `"self"`.                       |
+| `--whatsapp-phone`              | None                 | Phone number for 8-digit pairing code login.                          |
+| `--whatsapp-prefix`             | `!`                  | WhatsApp command prefix.                                              |
+| `--whatsapp-db`                 | `<state>.whatsapp.db`| SQLite database path for WhatsApp session storage.                    |
 | `--state`                       | `attended_keys.json` | Path to the JSON state file.                                          |
 | `--once`             | `false`              | Run a single scan pass and exit immediately.                          |
 | `--concurrency`      | `4`                  | Number of worker goroutines for course checks.                        |

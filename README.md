@@ -10,8 +10,8 @@ Lightweight, high-performance automated attendance daemon for E-THOL PENS.
   - `Background Sweep` (outside class windows): scans every 15m across all courses for ad-hoc sessions
 - **Concurrent Scanning**: Worker pool probes courses in parallel (<1.5s/cycle)
 - **Zero Loss Persistence**: Atomic state updates (`attended_keys.json`) prevent duplicate attendance
-- **Telegram & Discord Bots**: Dual-backend alerts (simultaneous or standalone), interactive commands (`/status`, `!status`, `/check`, `/jadwal`, `/export`, etc.), and optional Telegram forum topic routing
-- **Zero Heavy Dependencies**: Pure Go stdlib + `golang.org/x/net` (streaming HTML tokenizer + WebSocket)
+- **Telegram, Discord & WhatsApp Bots**: Multi-backend alerts (simultaneous or standalone), interactive commands (`/status`, `!status`, `/check`, `/jadwal`, `/export`, etc.), WhatsApp QR/phone pairing via `whatsmeow`, and optional Telegram forum topic routing
+- **Pure-Go Runtime**: Static `CGO_ENABLED=0` binary (`golang.org/x/net`, `whatsmeow`, pure-Go SQLite `modernc.org/sqlite`, terminal QR)
 
 ---
 
@@ -52,6 +52,16 @@ DISCORD_CHANNEL_ID=
 DISCORD_ALLOWED_USER_IDS=
 DISCORD_PREFIX=
 
+# Optional: WhatsApp Bot (whatsmeow multi-device; works standalone or alongside Telegram/Discord)
+WHATSAPP_ENABLED=
+WHATSAPP_CHAT_JID=
+WHATSAPP_PHONE=
+WHATSAPP_ALLOWED_USERS=
+WHATSAPP_PREFIX=
+WHATSAPP_DB_PATH=
+WHATSAPP_PRIVACY_MODE=
+WHATSAPP_ALLOW_ALL_CHATS=
+
 # Optional: Auto-presence (set to "true" or "1" to enable; disabled by default)
 ETHOL_AUTO_PRESENCE=
 
@@ -74,6 +84,14 @@ ETHOL_HEALTH_ADDR=
 | `DISCORD_CHANNEL_ID`          | No       | `""`    | Discord channel ID (snowflake) for alerts and commands                                      |
 | `DISCORD_ALLOWED_USER_IDS`    | No       | `""`    | Comma-separated Discord user IDs allowed to run commands (recommended for server channels)  |
 | `DISCORD_PREFIX`              | No       | `"!"`   | Command prefix for Discord text commands (e.g. `!status`, `!jadwal`)                       |
+| `WHATSAPP_ENABLED`            | No       | `false` | Enable WhatsApp multi-device bot (`true`, `1`, `yes`); implied `true` if `WHATSAPP_CHAT_JID` or `WHATSAPP_PHONE` is set |
+| `WHATSAPP_CHAT_JID`           | No       | `"self"`| Target chat when enabled (`"self"`, phone number, `@s.whatsapp.net`/`@lid`, or `@g.us`)     |
+| `WHATSAPP_PHONE`              | No       | `""`    | Optional phone number (e.g. `628123456789`) for 8-digit pairing code login                  |
+| `WHATSAPP_ALLOWED_USERS`      | No       | `""`    | Comma-separated WhatsApp phone numbers or JIDs allowed to run commands                      |
+| `WHATSAPP_PREFIX`             | No       | `"!"`   | Command prefix for WhatsApp text commands (e.g. `!status`, `!jadwal`)                      |
+| `WHATSAPP_DB_PATH`            | No       | `<state>.whatsapp.db` | Custom SQLite path for persisting WhatsApp device session                     |
+| `WHATSAPP_PRIVACY_MODE`       | No       | `true`  | Hides personal NRP/auto-presence info & tags `@all` in groups; set `false` for personal DMs |
+| `WHATSAPP_ALLOW_ALL_CHATS`    | No       | `true` (when privacy mode) | Accept commands from any WhatsApp user/group (defaults to `false` when `WHATSAPP_PRIVACY_MODE=false`) |
 | `ETHOL_AUTO_PRESENCE`         | No       | `false` | Enable automated presence scanning and submission (`true`, `1`, `yes`)                      |
 | `ETHOL_HEALTH_ADDR`            | No       | `""`    | Optional local health endpoint address, such as `127.0.0.1:8080`                             |
 
@@ -119,6 +137,11 @@ go test -v ./...
 | `-discord-token`              | `""`                 | Discord bot token override                         |
 | `-discord-channel-id`         | `""`                 | Discord channel ID override                        |
 | `-discord-prefix`             | `""`                 | Discord command prefix override (default `!`)      |
+| `-whatsapp`                   | `false`              | Enable WhatsApp bot notifications and commands     |
+| `-whatsapp-chat-jid`          | `"self"`             | Target WhatsApp JID, phone number, or `"self"`     |
+| `-whatsapp-phone`             | `""`                 | Phone number for 8-digit pairing code login        |
+| `-whatsapp-prefix`            | `""`                 | WhatsApp command prefix override (default `!`)     |
+| `-whatsapp-db`                | `<state>.whatsapp.db`| SQLite database path for WhatsApp session storage  |
 | `-state`                      | `attended_keys.json` | Path to state persistence file                     |
 | `-concurrency`                | `4`                  | Number of concurrent course probe workers          |
 | `-once`                       | `false`              | Run single scan pass and exit                      |

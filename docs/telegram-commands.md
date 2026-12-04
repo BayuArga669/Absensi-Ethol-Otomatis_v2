@@ -114,10 +114,12 @@ Additionally, all bot commands support human-friendly text aliases (with or with
 
 ## Proactive Reminders
 
-When Telegram and/or Discord is configured, the daemon polls the schedule and task list every 5 minutes and pushes reminders automatically:
+When Telegram, Discord, and/or WhatsApp is configured, the daemon polls the schedule and task list every 5 minutes and pushes reminders automatically:
 
 - **Class start:** sent when a class begins within 15 minutes.
 - **Task deadline:** sent when a pending assignment is due within 24 hours.
+
+Each reminder is delivered once; sent keys are deduplicated in memory and expire after 48 hours.
 
 ---
 
@@ -126,9 +128,19 @@ When Telegram and/or Discord is configured, the daemon polls the schedule and ta
 All commands above (including CSV `/export`) and proactive alerts also work in Discord when `DISCORD_TOKEN` and `DISCORD_CHANNEL_ID` are set:
 
 - **Invocation styles:** Prefix commands (default `!status`, `!jadwal`, `!export`), bot mentions (`@Bot status`, `@Bot !jadwal`), slash-prefixed text (`/status`), or plain aliases (`jadwal`, `tugas`, `rekap`, `ping`).
-- **Privacy & channel alerts:** Discord replies omit personal student identity (`Pengguna`, `/whoami`, CAS user info) and hide internal auto-presence controls (`/check`, `/today`, `/pause`, `/resume`, scan statistics) while keeping background attendance functioning silently; active-presence notifications ping `@everyone`.
+- **Privacy & channel alerts:** Discord replies omit personal student identity (`Pengguna`, `/whoami`, CAS user info) and hide internal auto-presence controls (`/check`, `/today`, `/pause`, `/resume`, scan statistics) while keeping background attendance functioning silently; `!presensi_kelas` displays only students who have not attended yet (`Belum Presensi`), and active-presence notifications ping `@everyone`.
 - **Channel & user authorization:** Server channel commands require matching `DISCORD_CHANNEL_ID`; when `DISCORD_ALLOWED_USER_IDS` is set, only listed Discord user IDs are accepted (both in the channel and via DM).
 - **Formatting:** ETHOL HTML responses are automatically converted to Discord Markdown and split into chunks under 2,000 characters.
 - **Developer Portal requirement:** Enable **Message Content Intent** under Bot settings so the bot can read prefix and alias messages in server channels.
 
-Each reminder is delivered once; sent keys are deduplicated in memory and expire after 48 hours.
+---
+
+## WhatsApp Bot Support
+
+All commands above (including CSV `/export` attachments) and proactive alerts also work natively over WhatsApp via `whatsmeow` when `WHATSAPP_ENABLED=true` or `WHATSAPP_CHAT_JID` is configured:
+
+- **First-run pairing:** Scan the QR code printed to the terminal using **WhatsApp > Linked Devices > Link a Device**, or set `WHATSAPP_PHONE` to generate an 8-digit phone pairing code. The session persists in SQLite (`<state>.whatsapp.db` or `WHATSAPP_DB_PATH`) and automatically re-prompts a fresh QR code if unlinked/logged out (`401`).
+- **Invocation styles:** Prefix commands (default `!status`, `!jadwal`, `!export`), `@bot` mentions in groups, `/command`, or plain aliases (`jadwal`, `tugas`, `rekap`, `ping`).
+- **Privacy mode, absentees-only roster & tag-all alerts:** `WHATSAPP_PRIVACY_MODE` defaults to `true` matching Discord—replies omit personal student info/auto-presence commands, `!presensi_kelas` displays only students who have not attended yet (`Belum Presensi`), and active-presence notifications tag `@all` across group participants via WhatsApp mentions.
+- **Multi-user chat support:** When `WHATSAPP_PRIVACY_MODE=true`, `WHATSAPP_ALLOW_ALL_CHATS` defaults to `true`, allowing any user or group to send commands directly to the bot (while proactive alerts go to `WHATSAPP_CHAT_JID`, and `WHATSAPP_ALLOWED_USERS` can still restrict senders if desired).
+- **Group discovery:** Connecting with `WHATSAPP_CHAT_JID=self` logs joined group names and `@g.us` JIDs on startup so you can copy a class group JID easily.

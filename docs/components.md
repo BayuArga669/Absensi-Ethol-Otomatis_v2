@@ -29,6 +29,7 @@ This document describes each module in the `internal/ethol` package.
 | `telegram.go` | Sends messages and polls updates using the Telegram Bot API. |
 | `discord.go` | Sends Discord Markdown alerts/files via REST v10 and listens for commands via Gateway WebSocket. |
 | `discord_types.go` | Defines Discord Gateway and REST payload structs. |
+| `whatsapp.go` | Integrates WhatsApp multi-device (`whatsmeow` + pure-Go SQLite) alerts, QR/code pairing, group tag-all, and commands. |
 
 ---
 
@@ -338,12 +339,13 @@ Sent keys are deduplicated in memory and expire after 48 hours.
 
 ---
 
-## 14. Notifier Abstraction & Discord Bot (`notifier.go`, `discord.go`, `discord_types.go`)
+## 14. Notifier Abstraction, Discord & WhatsApp Bots (`notifier.go`, `discord.go`, `discord_types.go`, `whatsapp.go`)
 
-Supports standalone or simultaneous Telegram and Discord notifications and two-way commands.
+Supports standalone or simultaneous Telegram, Discord, and WhatsApp notifications and two-way commands.
 
 ### Key Types
 
-- `Notifier`: Common interface implemented by `TelegramNotifier`, `DiscordNotifier`, and `MultiNotifier`.
-- `MultiNotifier`: Fan-out dispatcher created by `CombineNotifiers(...)` when both Telegram and Discord are configured.
+- `Notifier`: Common interface implemented by `TelegramNotifier`, `DiscordNotifier`, `WhatsAppNotifier`, and `MultiNotifier`.
+- `MultiNotifier`: Fan-out dispatcher created by `CombineNotifiers(...)` when multiple backends are configured.
 - `DiscordNotifier`: Connects to Discord Gateway v10 over WebSocket (`golang.org/x/net/websocket`) for `MESSAGE_CREATE` commands (`!cmd`, `@Bot cmd`, `/cmd`, or plain text aliases) and sends Markdown-converted replies and CSV attachments over Discord REST API v10.
+- `WhatsAppNotifier`: Connects to WhatsApp Multi-Device via `go.mau.fi/whatsmeow` with pure-Go SQLite session persistence (`modernc.org/sqlite`), terminal QR/pairing-code login, privacy-safe group `@all` mentions, Markdown-converted replies, and CSV document uploads.
