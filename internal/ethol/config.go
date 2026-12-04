@@ -20,6 +20,10 @@ type Config struct {
 	TelegramNotifThreadID   int64
 	AutoPresence            bool
 	TelegramAllowedUserIDs  []int64
+	DiscordToken            string
+	DiscordChannelID        string
+	DiscordAllowedUserIDs   []string
+	DiscordPrefix           string
 	HealthAddr              string
 }
 
@@ -132,6 +136,14 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	discordAllowedUsers, err := resolveSnowflakeIDs("DISCORD_ALLOWED_USER_IDS", env)
+	if err != nil {
+		return nil, err
+	}
+	discordPrefix := resolveValue(override.DiscordPrefix, "DISCORD_PREFIX", env)
+	if strings.TrimSpace(discordPrefix) == "" {
+		discordPrefix = "!"
+	}
 
 	cfg := &Config{
 		Username:                resolveValue(override.Username, "ETHOL_EMAIL", env),
@@ -142,6 +154,10 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 		TelegramNotifThreadID:   notifThread,
 		AutoPresence:            override.AutoPresence || parseBool(resolveValue("", "ETHOL_AUTO_PRESENCE", env)),
 		TelegramAllowedUserIDs:  allowedUsers,
+		DiscordToken:            resolveValue(override.DiscordToken, "DISCORD_TOKEN", env),
+		DiscordChannelID:        strings.TrimSpace(resolveValue(override.DiscordChannelID, "DISCORD_CHANNEL_ID", env)),
+		DiscordAllowedUserIDs:   discordAllowedUsers,
+		DiscordPrefix:           strings.TrimSpace(discordPrefix),
 		HealthAddr:              resolveValue(override.HealthAddr, "ETHOL_HEALTH_ADDR", env),
 	}
 
@@ -159,6 +175,14 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 	if strings.HasPrefix(strings.TrimSpace(cfg.TelegramChatID), "-") && len(allowedUsers) == 0 {
 		return nil, errors.New("TELEGRAM_ALLOWED_USER_IDS is required for group chats")
 	}
+	if (cfg.DiscordToken == "") != (cfg.DiscordChannelID == "") {
+		return nil, errors.New("DISCORD_TOKEN and DISCORD_CHANNEL_ID must be configured together")
+	}
+	if cfg.DiscordChannelID != "" {
+		if v, err := strconv.ParseUint(cfg.DiscordChannelID, 10, 64); err != nil || v == 0 {
+			return nil, errors.New("DISCORD_CHANNEL_ID must be a positive snowflake integer")
+		}
+	}
 	if cfg.HealthAddr != "" {
 		if _, _, err := net.SplitHostPort(cfg.HealthAddr); err != nil {
 			return nil, fmt.Errorf("ETHOL_HEALTH_ADDR must be host:port: %w", err)
@@ -166,6 +190,27 @@ func LoadConfig(path string, overrides ...Config) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func resolveSnowflakeIDs(key string, fileEnv map[string]string) ([]string, error) {
+	value := os.Getenv(key)
+	if value == "" {
+		value = fileEnv[key]
+	}
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	ids := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		v, err := strconv.ParseUint(trimmed, 10, 64)
+		if err != nil || v == 0 {
+			return nil, fmt.Errorf("%s contains invalid user ID", key)
+		}
+		ids = append(ids, trimmed)
+	}
+	return ids, nil
 }
 
 func resolveUserIDs(key string, fileEnv map[string]string) ([]int64, error) {

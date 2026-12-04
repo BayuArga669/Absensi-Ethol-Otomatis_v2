@@ -104,6 +104,9 @@ func run() error {
 	telegramChatID := flag.String("telegram-chat-id", "", "Telegram chat ID")
 	telegramCommandThreadID := flag.Int64("telegram-command-thread-id", 0, "Telegram command topic thread ID (forum supergroups)")
 	telegramNotifThreadID := flag.Int64("telegram-notif-thread-id", 0, "Telegram notification topic thread ID (forum supergroups)")
+	discordToken := flag.String("discord-token", "", "Discord bot token")
+	discordChannelID := flag.String("discord-channel-id", "", "Discord channel ID")
+	discordPrefix := flag.String("discord-prefix", "", "Discord command prefix (default: !)")
 	flag.Parse()
 
 	if *showVersion {
@@ -122,6 +125,9 @@ func run() error {
 		TelegramChatID:          *telegramChatID,
 		TelegramCommandThreadID: *telegramCommandThreadID,
 		TelegramNotifThreadID:   *telegramNotifThreadID,
+		DiscordToken:            *discordToken,
+		DiscordChannelID:        *discordChannelID,
+		DiscordPrefix:           *discordPrefix,
 	})
 	if err != nil {
 		slog.Error("Failed to load configuration", "path", *configPath, "error", err)
@@ -141,10 +147,25 @@ func run() error {
 	auth := ethol.NewAuthManager(client, baseURL, cfg.Username, cfg.Password)
 	courses := ethol.NewCourseManager(client, baseURL, 10*time.Minute)
 	academic := ethol.NewAcademicManager(client, baseURL, 10*time.Minute)
-	notifier := ethol.NewTelegramNotifier(client, "", cfg.TelegramToken, cfg.TelegramChatID)
-	notifier.SetThreadIDs(cfg.TelegramCommandThreadID, cfg.TelegramNotifThreadID)
-	notifier.SetAllowedUsers(cfg.TelegramAllowedUserIDs)
-	notifier.SetUpdateOffsetPath(*statePath + ".telegram-offset")
+
+	var (
+		notifiers  []ethol.Notifier
+		tgNotifier *ethol.TelegramNotifier
+		dcNotifier *ethol.DiscordNotifier
+	)
+	if cfg.TelegramToken != "" && cfg.TelegramChatID != "" {
+		tgNotifier = ethol.NewTelegramNotifier(client, "", cfg.TelegramToken, cfg.TelegramChatID)
+		tgNotifier.SetThreadIDs(cfg.TelegramCommandThreadID, cfg.TelegramNotifThreadID)
+		tgNotifier.SetAllowedUsers(cfg.TelegramAllowedUserIDs)
+		tgNotifier.SetUpdateOffsetPath(*statePath + ".telegram-offset")
+		notifiers = append(notifiers, tgNotifier)
+	}
+	if cfg.DiscordToken != "" && cfg.DiscordChannelID != "" {
+		dcNotifier = ethol.NewDiscordNotifier(client, "", "", cfg.DiscordToken, cfg.DiscordChannelID, cfg.DiscordPrefix)
+		dcNotifier.SetAllowedUsers(cfg.DiscordAllowedUserIDs)
+		notifiers = append(notifiers, dcNotifier)
+	}
+	notifier := ethol.CombineNotifiers(notifiers...)
 
 	var (
 		state    *ethol.StateManager
@@ -184,23 +205,28 @@ func run() error {
 		return err
 	}
 
-	if cfg.TelegramToken != "" && cfg.TelegramChatID != "" {
+	if tgNotifier != nil {
 		if cfg.AutoPresence {
-			notifier.SetInlineKeyboard([][]ethol.InlineButton{
+			tgNotifier.SetInlineKeyboard([][]ethol.InlineButton{
 				{{Text: "📅 Jadwal", Data: "/jadwal"}, {Text: "📝 Tugas", Data: "/tugas"}},
 				{{Text: "👥 Presensi Kelas", Data: "/presensi_kelas"}, {Text: "📊 Rekap", Data: "/rekap"}},
 				{{Text: "⚡ Scan Presensi", Data: "/check"}, {Text: "📌 Hari Ini", Data: "/today"}},
 				{{Text: "ℹ️ Status", Data: "/status"}, {Text: "❓ Bantuan", Data: "/help"}},
 			})
 		} else {
-			notifier.SetInlineKeyboard([][]ethol.InlineButton{
+			tgNotifier.SetInlineKeyboard([][]ethol.InlineButton{
 				{{Text: "📅 Jadwal", Data: "/jadwal"}, {Text: "📝 Tugas", Data: "/tugas"}},
 				{{Text: "👥 Presensi Kelas", Data: "/presensi_kelas"}, {Text: "📊 Rekap", Data: "/rekap"}},
 				{{Text: "📚 Materi", Data: "/materi"}, {Text: "📢 Pengumuman", Data: "/pengumuman"}},
 				{{Text: "ℹ️ Status", Data: "/status"}, {Text: "❓ Bantuan", Data: "/help"}},
 			})
 		}
-		go notifier.StartCommandPoller(ctx, scanner.HandleTelegramCommand)
+		go tgNotifier.StartCommandPoller(ctx, scanner.HandleTelegramCommand)
+	}
+	if dcNotifier != nil {
+		go dcNotifier.StartGateway(ctx, scanner.HandleTelegramCommand)
+	}
+	if notifier != nil {
 		go academic.StartNotificationPoller(ctx, 30*time.Second, auth.EnsureSession, nil, func(ket string) {
 			_ = notifier.SendMessage(ctx, fmt.Sprintf("📝 <b>NOTIFIKASI TUGAS BARU:</b>\n%s", html.EscapeString(ket)))
 		}, func(kode, ket string) {
@@ -229,10 +255,10 @@ func run() error {
 		return nil
 	}
 
-	if cfg.TelegramToken != "" && cfg.TelegramChatID != "" {
+	if notifier != nil {
 		go func() {
 			if err := scanner.NotifyStartup(ctx, getVersion()); err != nil {
-				slog.Warn("Failed to send Telegram startup notification", "error", err)
+				slog.Warn("Failed to send startup notification", "error", err)
 			}
 		}()
 	}

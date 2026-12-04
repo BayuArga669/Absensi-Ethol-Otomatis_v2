@@ -13,6 +13,8 @@ func TestDevLogFunctions(t *testing.T) {
 	devLogHTTP("POST", "https://ethol.pens.ac.id/api/test", 500, 20*time.Millisecond, errors.New("network error"))
 	devLogTelegramCommand(12345, "/status", 5*time.Millisecond, 50, nil)
 	devLogTelegramCommand(12345, "/error", 5*time.Millisecond, 0, errors.New("send failed"))
+	devLogDiscordCommand("98765", "/status", 5*time.Millisecond, 50, nil)
+	devLogDiscordCommand("98765", "/error", 5*time.Millisecond, 0, errors.New("send failed"))
 }
 
 func TestDevBuildFlag(t *testing.T) {

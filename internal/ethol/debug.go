@@ -59,6 +59,48 @@ func (s *Scanner) handleDebug(ctx context.Context) string {
 			cStats.SchedulesCount, cStats.ExamsCount, cStats.TasksCount, cStats.MaterialsCount, cStats.VideosCount, cStats.AttendanceCount, cStats.ProcessedNotifs)
 	}
 
+	if isDiscordMode(ctx) {
+		dcMode := "Pantau Jadwal"
+		if status.ScanPlan.InWindow {
+			dcMode = "Kelas Berlangsung"
+		}
+		dcState := "Aktif"
+		if status.Paused {
+			dcState = "Dijeda ⏸️"
+		}
+		return fmt.Sprintf(
+			"🛠️ <b>Diagnostik Sistem &amp; Debug</b>\n\n"+
+				"🖥️ <b>Runtime Environment:</b>\n"+
+				"• <b>Go Version:</b> %s\n"+
+				"• <b>OS / Arch:</b> %s / %s\n"+
+				"• <b>PID:</b> <code>%d</code>\n"+
+				"• <b>CPUs:</b> %d\n"+
+				"• <b>Goroutines:</b> %d\n"+
+				"• <b>Memory (Alloc):</b> %.2f MB (Total: %.2f MB, Sys: %.2f MB)\n"+
+				"• <b>Heap:</b> %.2f MB in-use, %d objects\n"+
+				"• <b>GC:</b> %d cycles\n\n"+
+				"⚙️ <b>Layanan &amp; Cache:</b>\n"+
+				"• <b>Status:</b> %s\n"+
+				"• <b>Uptime:</b> %s\n"+
+				"• <b>Mode:</b> %s (interval: %v)\n"+
+				"• <b>Courses Cache:</b> %s\n"+
+				"• <b>Academic Cache:</b> %s",
+			runtime.Version(),
+			runtime.GOOS, runtime.GOARCH,
+			os.Getpid(),
+			runtime.NumCPU(),
+			runtime.NumGoroutine(),
+			allocMB, totalAllocMB, sysMB,
+			heapInuseMB, m.HeapObjects,
+			m.NumGC,
+			dcState,
+			uptime,
+			dcMode, status.ScanPlan.Interval,
+			coursesCacheStr,
+			acadCacheStr,
+		)
+	}
+
 	userStr := "Tidak tersedia"
 	if s.auth != nil {
 		user := s.auth.User()

@@ -16,6 +16,24 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return "🏓 Pong!"
 
 	case "/help", "/start":
+		if isDiscordMode(ctx) {
+			return "🤖 <b>ETHOL Bot</b>\n\n" +
+				"Perintah yang tersedia:\n" +
+				"• /status - Status layanan dan sistem\n" +
+				"• /debug - Diagnostik sistem dan informasi cache\n" +
+				"• /courses - Daftar mata kuliah yang terdaftar\n" +
+				"• /jadwal - Jadwal perkuliahan hari ini & minggu ini\n" +
+				"• /ujian - Jadwal ujian online (UTS & UAS)\n" +
+				"• /tugas - Daftar tugas perkuliahan aktif\n" +
+				"• /materi - Materi & dokumen perkuliahan\n" +
+				"• /pengumuman - Pengumuman resmi kampus\n" +
+				"• /presensi_kelas - Daftar kehadiran sesi presensi aktif\n" +
+				"• /rekap - Rekap kehadiran semester aktif\n" +
+				"• /export - Unduh rekap kehadiran sebagai CSV\n" +
+				"• /relogin - Perbarui sesi koneksi ETHOL\n" +
+				"• /ping - Cek koneksi bot\n" +
+				"• /help - Tampilkan pesan bantuan"
+		}
 		if s.presence == nil {
 			return "🤖 <b>ETHOL Bot (Info Akademik)</b>\n\n" +
 				"Perintah yang tersedia:\n" +
@@ -59,9 +77,41 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 
 	case "/status":
 		status := s.Status()
+		uptime := time.Since(status.StartTime).Truncate(time.Second)
+
+		activeCourseStr := "Tidak ada"
+		if status.ActiveCourse != "" {
+			activeCourseStr = html.EscapeString(status.ActiveCourse)
+		}
+
+		if isDiscordMode(ctx) {
+			dcMode := "Pantau Jadwal"
+			if status.ScanPlan.InWindow {
+				dcMode = "Kelas Berlangsung"
+			}
+			dcState := "Aktif"
+			if status.Paused {
+				dcState = "Dijeda ⏸️"
+			}
+			return fmt.Sprintf(
+				"📊 <b>Status Sistem</b>\n\n"+
+					"⚙️ <b>Status:</b> %s\n"+
+					"⏱️ <b>Uptime:</b> %s\n"+
+					"⚡ <b>Mode:</b> %s (interval %v)\n\n"+
+					"📅 <b>Jadwal &amp; Data:</b>\n"+
+					"• <b>Sesi Aktif:</b> %s\n"+
+					"• <b>Mata Kuliah Terdaftar:</b> %d item",
+				dcState,
+				uptime,
+				dcMode,
+				status.ScanPlan.Interval,
+				activeCourseStr,
+				status.CourseCount,
+			)
+		}
+
 		stateStr := s.formatDaemonState(status.Paused)
 		modeStr := s.formatScanMode(status.ScanPlan.InWindow)
-		uptime := time.Since(status.StartTime).Truncate(time.Second)
 
 		userStr := "Belum login"
 		if status.User != nil {
@@ -77,11 +127,6 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 			durStr := status.LastScanDuration.Round(time.Millisecond).String()
 			lastScanStr = fmt.Sprintf("%s (%s)", status.LastScanTime.In(WIBLocation).Format("15:04:05 WIB"), durStr)
 			resultStr = formatScanOutcome(status.LastScanErr, status.LastAttended)
-		}
-
-		activeCourseStr := "Tidak ada"
-		if status.ActiveCourse != "" {
-			activeCourseStr = html.EscapeString(status.ActiveCourse)
 		}
 
 		return fmt.Sprintf(
@@ -115,6 +160,9 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return s.handleDebug(ctx)
 
 	case "/pause":
+		if isDiscordMode(ctx) {
+			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
+		}
 		if s.presence == nil {
 			return "⚠️ <b>Auto-presensi tidak aktif.</b>"
 		}
@@ -122,6 +170,9 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return "⏸️ <b>Scanning Otomatis Dijeda</b>\nBot tidak akan melakukan scanning secara otomatis. Ketik /resume untuk mengaktifkan kembali."
 
 	case "/resume":
+		if isDiscordMode(ctx) {
+			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
+		}
 		if s.presence == nil {
 			return "⚠️ <b>Auto-presensi tidak aktif.</b>"
 		}
@@ -129,6 +180,9 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return "▶️ <b>Scanning Otomatis Dilanjutkan</b>\nBot akan kembali melakukan scanning sesuai jadwal."
 
 	case "/whoami":
+		if isDiscordMode(ctx) {
+			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
+		}
 		user := s.auth.User()
 		if user == nil {
 			if err := s.auth.EnsureSession(ctx); err != nil {
@@ -175,6 +229,9 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return strings.TrimRight(b.String(), "\n")
 
 	case "/today":
+		if isDiscordMode(ctx) {
+			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
+		}
 		if s.presence == nil || s.state == nil {
 			return "⚠️ <b>Auto-presensi tidak aktif.</b>"
 		}
@@ -205,6 +262,9 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		return strings.TrimRight(b.String(), "\n")
 
 	case "/check":
+		if isDiscordMode(ctx) {
+			return "❓ Perintah tidak dikenal. Ketik /help untuk daftar perintah."
+		}
 		if s.presence == nil {
 			return "⚠️ <b>Auto-presensi tidak aktif.</b>"
 		}
@@ -430,8 +490,9 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		if s.academic == nil {
 			return "❌ Fitur ekspor rekap tidak tersedia."
 		}
-		if s.notifier == nil {
-			return "❌ Telegram tidak dikonfigurasi."
+		docSender := documentSenderFromContext(ctx)
+		if docSender == nil && s.notifier == nil {
+			return "❌ Bot notifikasi tidak dikonfigurasi."
 		}
 		loadExport := func() (string, error) {
 			user := s.auth.User()
@@ -466,7 +527,10 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 			return fmt.Sprintf("❌ <b>Gagal Ekspor Rekap:</b> %s", html.EscapeString(err.Error()))
 		}
 		filename := fmt.Sprintf("rekap_presensi_%s.csv", NowWIB().Format("2006-01-02"))
-		if err := s.notifier.SendDocument(ctx, filename, []byte(csvText), "📊 Rekap presensi semester aktif", s.notifier.commandThreadID); err != nil {
+		if docSender == nil {
+			docSender = s.notifier.SendCommandDocument
+		}
+		if err := docSender(ctx, filename, []byte(csvText), "📊 Rekap presensi semester aktif"); err != nil {
 			return fmt.Sprintf("❌ <b>Gagal Mengirim CSV:</b> %s", html.EscapeString(err.Error()))
 		}
 		return "✅ <b>Rekap presensi dikirim sebagai CSV.</b>"
@@ -487,6 +551,10 @@ func (s *Scanner) HandleTelegramCommand(ctx context.Context, cmd string) string 
 		s.cmdState.mu.Lock()
 		s.cmdState.lastRelogin = time.Now()
 		s.cmdState.mu.Unlock()
+
+		if isDiscordMode(ctx) {
+			return "🔄 <b>Relogin Berhasil!</b>\nSesi ETHOL berhasil diperbarui."
+		}
 
 		nama := ""
 		if user != nil {

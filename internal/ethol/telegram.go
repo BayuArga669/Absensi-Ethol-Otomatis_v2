@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -485,92 +484,31 @@ func (tn *TelegramNotifier) EditMessageText(ctx context.Context, messageID int64
 	return fmt.Errorf("telegram editMessageText api error: rate limit exceeded")
 }
 
-func (tn *TelegramNotifier) NotifyPresenceSuccess(ctx context.Context, mkName, dosen, key, respMsg string) error {
-	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
-	msg := fmt.Sprintf(
-		"🎉 <b>PRESENSI BERHASIL DICATAT!</b>\n\n"+
-			"📚 <b>Mata Kuliah:</b> %s\n"+
-			"👨‍🏫 <b>Dosen:</b> %s\n"+
-			"🔑 <b>Key:</b> <code>%s</code>\n"+
-			"🕒 <b>Waktu:</b> %s\n"+
-			"💬 <b>Respon:</b> %s",
-		html.EscapeString(mkName),
-		html.EscapeString(dosen),
-		html.EscapeString(key),
-		waktuStr,
-		html.EscapeString(respMsg),
-	)
-
-	// Fire with a 10s context timeout
+func (tn *TelegramNotifier) sendNotification(ctx context.Context, msg, kind string) error {
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	if err := tn.SendMessage(c, msg); err != nil {
-		slog.Error("Failed to send Telegram notification", "error", err)
+		slog.Error("Failed to send Telegram notification", "kind", kind, "error", err)
 		return err
 	}
 	return nil
 }
 
+func (tn *TelegramNotifier) NotifyPresenceSuccess(ctx context.Context, mkName, dosen, key, respMsg string) error {
+	return tn.sendNotification(ctx, formatPresenceSuccessHTML(mkName, dosen, key, respMsg), "presence")
+}
+
 func (tn *TelegramNotifier) NotifyServerError(ctx context.Context, err error) error {
-	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
-	msg := fmt.Sprintf(
-		"⚠️ <b>GANGGUAN SERVER ETHOL</b>\n\n"+
-			"🕒 <b>Waktu:</b> %s\n"+
-			"❌ <b>Kendala:</b> %s\n\n"+
-			"<i>Bot menunda pengecekan dan akan mencoba kembali secara otomatis.</i>",
-		waktuStr,
-		html.EscapeString(err.Error()),
-	)
-
-	c, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	if sendErr := tn.SendMessage(c, msg); sendErr != nil {
-		slog.Error("Failed to send Telegram server error notification", "error", sendErr)
-		return sendErr
-	}
-	return nil
+	return tn.sendNotification(ctx, formatServerErrorHTML(err), "server error")
 }
 
 func (tn *TelegramNotifier) NotifyServerRecovery(ctx context.Context) error {
-	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
-	msg := fmt.Sprintf(
-		"✅ <b>LAYANAN ETHOL PULIH</b>\n\n"+
-			"🕒 <b>Waktu:</b> %s\n"+
-			"ℹ️ Layanan ETHOL dan CAS SSO dapat diakses kembali secara normal.",
-		waktuStr,
-	)
-
-	c, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	if sendErr := tn.SendMessage(c, msg); sendErr != nil {
-		slog.Error("Failed to send Telegram recovery notification", "error", sendErr)
-		return sendErr
-	}
-	return nil
+	return tn.sendNotification(ctx, formatServerRecoveryHTML(), "recovery")
 }
 
 func (tn *TelegramNotifier) NotifyAuthFailure(ctx context.Context, err error) error {
-	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
-	msg := fmt.Sprintf(
-		"🚨 <b>GAGAL AUTENTIKASI</b>\n\n"+
-			"🕒 <b>Waktu:</b> %s\n"+
-			"❌ <b>Kendala:</b> %s\n\n"+
-			"<i>Sesi kedaluwarsa atau kredensial tidak valid. Silakan periksa kredensial di .env atau lakukan /relogin.</i>",
-		waktuStr,
-		html.EscapeString(err.Error()),
-	)
-
-	c, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	if sendErr := tn.SendMessage(c, msg); sendErr != nil {
-		slog.Error("Failed to send Telegram auth failure notification", "error", sendErr)
-		return sendErr
-	}
-	return nil
+	return tn.sendNotification(ctx, formatAuthFailureHTML(err), "auth failure")
 }
 
 type StartupInfo struct {
@@ -585,53 +523,11 @@ type StartupInfo struct {
 }
 
 func (tn *TelegramNotifier) NotifyStartup(ctx context.Context, info StartupInfo) error {
-	waktuStr := NowWIB().Format("02-01-2006 15:04:05 WIB")
-
-	userStr := "Tidak diketahui"
-	if info.User != nil {
-		userStr = fmt.Sprintf("%s (%s)", html.EscapeString(info.User.Nama), html.EscapeString(info.User.NipNrp))
-	}
-
-	verStr := info.Version
-	if verStr == "" {
-		verStr = "dev"
-	}
-
-	var sb strings.Builder
-	sb.WriteString("🚀 <b>ETHOLD BOT AKTIF</b>\n\n")
-	sb.WriteString(fmt.Sprintf("👤 <b>Pengguna:</b> %s\n", userStr))
-	sb.WriteString(fmt.Sprintf("🏷️ <b>Versi:</b> <code>%s</code>\n", html.EscapeString(verStr)))
-	sb.WriteString(fmt.Sprintf("🕒 <b>Waktu Mulai:</b> %s\n", waktuStr))
-
 	setupTag := "[Direct Chat]"
 	if tn.commandThreadID != 0 || tn.notifThreadID != 0 {
 		setupTag = "[Forum Topics]"
 	}
-
-	if info.AutoPresence {
-		sb.WriteString(fmt.Sprintf("⚙️ <b>Mode:</b> Auto-Presence (%d workers) %s\n", info.WorkerCount, setupTag))
-		if info.ScanInterval > 0 {
-			scanMode := "Background Sweep"
-			if info.InScanWindow {
-				scanMode = "Active Session"
-			}
-			sb.WriteString(fmt.Sprintf("⚡ <b>Interval Scan:</b> %v (%s)\n", info.ScanInterval, scanMode))
-		}
-		sb.WriteString(fmt.Sprintf("💾 <b>Presensi Tersimpan:</b> %d entri (%d hari ini)\n", info.TotalRecords, info.TodayRecords))
-	} else {
-		sb.WriteString(fmt.Sprintf("⚙️ <b>Mode:</b> Akademik Saja (Presensi Manual) %s\n", setupTag))
-	}
-
-	sb.WriteString("\n<i>Bot siap menerima perintah dan memantau aktivitas ETHOL.</i>")
-
-	c, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	if sendErr := tn.SendMessage(c, sb.String()); sendErr != nil {
-		slog.Error("Failed to send Telegram startup notification", "error", sendErr)
-		return sendErr
-	}
-	return nil
+	return tn.sendNotification(ctx, formatStartupHTML(info, setupTag), "startup")
 }
 
 type tgDeleteMessagesPayload struct {
@@ -745,6 +641,11 @@ func (tn *TelegramNotifier) SendChatAction(ctx context.Context, action string, t
 		return fmt.Errorf("telegram sendChatAction api error: HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// SendCommandDocument uploads a command-triggered document to the configured command thread.
+func (tn *TelegramNotifier) SendCommandDocument(ctx context.Context, filename string, content []byte, caption string) error {
+	return tn.SendDocument(ctx, filename, content, caption, tn.commandThreadID)
 }
 
 // SendDocument uploads content as a document via sendDocument (multipart).
@@ -1084,6 +985,9 @@ func (tn *TelegramNotifier) processUpdate(ctx context.Context, u tgUpdate, handl
 
 	cmdStart := time.Now()
 	cmdCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	cmdCtx = withDocumentSender(cmdCtx, func(sendCtx context.Context, filename string, content []byte, caption string) error {
+		return tn.SendDocument(sendCtx, filename, content, caption, targetThreadID)
+	})
 
 	reply := handler(cmdCtx, cmd)
 	cancel()

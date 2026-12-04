@@ -51,7 +51,7 @@ type Scanner struct {
 	presence         *PresenceEngine
 	academic         *AcademicManager
 	state            *StateManager
-	notifier         *TelegramNotifier
+	notifier         Notifier
 	concurr          int
 	lastMode         string
 	startTime        time.Time
@@ -86,7 +86,7 @@ func NewScanner(
 	presence *PresenceEngine,
 	academic *AcademicManager,
 	state *StateManager,
-	notifier *TelegramNotifier,
+	notifier Notifier,
 	concurrency int,
 ) *Scanner {
 	if concurrency <= 0 {
@@ -98,7 +98,7 @@ func NewScanner(
 		presence:   presence,
 		academic:   academic,
 		state:      state,
-		notifier:   notifier,
+		notifier:   normalizeNotifier(notifier),
 		concurr:    concurrency,
 		startTime:  time.Now(),
 		minDelay:   2 * time.Second,

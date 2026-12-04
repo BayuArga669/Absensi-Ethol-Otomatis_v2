@@ -230,6 +230,67 @@ func TestLoadConfigRejectsInvalidTelegramChatID(t *testing.T) {
 	}
 }
 
+func TestLoadConfigDiscord(t *testing.T) {
+	t.Setenv("ETHOL_EMAIL", "user")
+	t.Setenv("ETHOL_PASSWORD", "pass")
+	t.Setenv("DISCORD_TOKEN", "dc-token")
+	t.Setenv("DISCORD_CHANNEL_ID", "123456789012345678")
+	t.Setenv("DISCORD_ALLOWED_USER_IDS", "111222333, 444555666")
+	t.Setenv("DISCORD_PREFIX", ".")
+
+	cfg, err := LoadConfig("")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DiscordToken != "dc-token" || cfg.DiscordChannelID != "123456789012345678" || cfg.DiscordPrefix != "." {
+		t.Fatalf("unexpected discord config: %+v", cfg)
+	}
+	if len(cfg.DiscordAllowedUserIDs) != 2 || cfg.DiscordAllowedUserIDs[1] != "444555666" {
+		t.Fatalf("unexpected discord allowed users: %v", cfg.DiscordAllowedUserIDs)
+	}
+}
+
+func TestLoadConfigDiscordValidation(t *testing.T) {
+	t.Run("partial token", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "user")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("DISCORD_TOKEN", "dc-token")
+		if _, err := LoadConfig(""); err == nil {
+			t.Fatal("expected partial Discord config error")
+		}
+	})
+	t.Run("invalid channel id", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "user")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("DISCORD_TOKEN", "dc-token")
+		t.Setenv("DISCORD_CHANNEL_ID", "general")
+		if _, err := LoadConfig(""); err == nil {
+			t.Fatal("expected invalid Discord channel ID error")
+		}
+	})
+	t.Run("invalid allowed user id", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "user")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		t.Setenv("DISCORD_TOKEN", "dc-token")
+		t.Setenv("DISCORD_CHANNEL_ID", "123456")
+		t.Setenv("DISCORD_ALLOWED_USER_IDS", "123,bad-id")
+		if _, err := LoadConfig(""); err == nil {
+			t.Fatal("expected invalid Discord user ID error")
+		}
+	})
+	t.Run("default prefix", func(t *testing.T) {
+		t.Setenv("ETHOL_EMAIL", "user")
+		t.Setenv("ETHOL_PASSWORD", "pass")
+		cfg, err := LoadConfig("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.DiscordPrefix != "!" {
+			t.Fatalf("expected default DiscordPrefix '!', got %q", cfg.DiscordPrefix)
+		}
+	})
+}
+
 func TestParseEnvValue(t *testing.T) {
 	tests := []struct {
 		name string

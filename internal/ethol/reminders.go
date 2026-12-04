@@ -21,18 +21,18 @@ type ReminderEngine struct {
 	academic *AcademicManager
 	courses  *CourseManager
 	auth     *AuthManager
-	notifier *TelegramNotifier
+	notifier Notifier
 	mu       sync.Mutex
 	sent     map[string]time.Time
 	now      func() time.Time
 }
 
-func NewReminderEngine(auth *AuthManager, courses *CourseManager, academic *AcademicManager, notifier *TelegramNotifier) *ReminderEngine {
+func NewReminderEngine(auth *AuthManager, courses *CourseManager, academic *AcademicManager, notifier Notifier) *ReminderEngine {
 	return &ReminderEngine{
 		academic: academic,
 		courses:  courses,
 		auth:     auth,
-		notifier: notifier,
+		notifier: normalizeNotifier(notifier),
 		sent:     make(map[string]time.Time),
 		now:      NowWIB,
 	}
