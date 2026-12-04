@@ -21,22 +21,23 @@ The program runs as a long-lived service or as a single-scan command.
 |                         Scanner (Daemon Loop)                           |
 |                                                                         |
 |  +------------------+  +------------------+  +-----------------------+  |
-|  |  Scan Scheduler  |  |   Worker Pool    |  | Telegram Command Bus  |  |
+|  |  Scan Scheduler  |  |   Worker Pool    |  |   Bot Command Bus    |  |
 |  +------------------+  +------------------+  +-----------------------+  |
 +----+-------------+--------------+-----------------+----------------+----+
      |             |              |                 |                |
      v             v              v                 v                v
 +----------+ +-----------+ +--------------+ +---------------+ +-----------+
-|   Auth   | |  Courses  | |   Presence   | |   Academic    | | Telegram  |
-| Manager  | |  Manager  | |    Engine    | |    Manager    | | Notifier  |
+|   Auth   | |  Courses  | |   Presence   | |   Academic    | | Notifier  |
+| Manager  | |  Manager  | |    Engine    | |    Manager    | |(TG / Disc)|
 +----+-----+ +-----+-----+ +------+-------+ +-------+-------+ +-----+-----+
      |             |              |                 |               |
      +-------------+--------------+-----------------+               |
                                   |                                 |
                                   v                                 v
                        +--------------------+             +------------------+
-                       |    HTTP Client     |             | Telegram Bot API |
-                       | (Cookie Jar + UA)  |             +------------------+
+                       |    HTTP Client     |             | Telegram /       |
+                       | (Cookie Jar + UA)  |             | Discord Bot API  |
+                       +----------+---------+             +------------------+
                        +----------+---------+
                                   |
                                   v
@@ -98,9 +99,9 @@ The software uses standard Go concurrency primitives:
 - **Worker Pool:** The scanner uses a channel of course items.
   A fixed number of worker goroutines read from this channel.
   The default worker count is 4.
-- **Background Tasks:** Two goroutines run in the background when Telegram is active:
-  - The Telegram command poller processes incoming user messages.
-  - The notification poller checks ETHOL system alerts. On startup, it captures existing unread notifications as a baseline to suppress historical alerts. Presence scanning operates independently via schedule windows; `PRESENSI` system notifications are acknowledged without triggering scans or alerts. Task (`TUGAS`) and other system notifications send a Telegram alert.
+- **Background Tasks:** When Telegram and/or Discord bots are active, background loops handle incoming messages and proactive notifications:
+  - The Telegram command poller and/or Discord Gateway listener process incoming user messages.
+  - The notification poller checks ETHOL system alerts. On startup, it captures existing unread notifications as a baseline to suppress historical alerts. Presence scanning operates independently via schedule windows; `PRESENSI` system notifications are acknowledged without triggering scans or alerts. Task (`TUGAS`) and other system notifications send alerts to the configured notifier(s).
 - **Locks:**
   - `sync.RWMutex` guards cached data in `CourseManager` and `AcademicManager`.
   - `sync.Mutex` guards login calls and file write operations.

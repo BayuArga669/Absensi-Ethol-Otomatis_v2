@@ -37,6 +37,10 @@ The table below lists all supported environment variables:
 | `TELEGRAM_COMMAND_THREAD_ID` | No       | `0`     | Forum topic thread ID where bot commands are accepted and replied to.                           |
 | `TELEGRAM_NOTIF_THREAD_ID`   | No       | `0`     | Forum topic thread ID where notifications and alerts are posted.                                |
 | `TELEGRAM_ALLOWED_USER_IDS`  | No       | `""`    | Comma-separated Telegram user IDs allowed to run commands; required for group chats.             |
+| `DISCORD_TOKEN`              | No       | `""`    | Discord Bot token (requires **Message Content Intent** in Discord Developer Portal).             |
+| `DISCORD_CHANNEL_ID`         | No       | `""`    | Discord channel ID (snowflake) that receives alerts and accepts commands.                        |
+| `DISCORD_ALLOWED_USER_IDS`   | No       | `""`    | Comma-separated Discord user IDs allowed to run commands (recommended for server channels).      |
+| `DISCORD_PREFIX`             | No       | `"!"`   | Command prefix for Discord text commands (for example `!status` or `!jadwal`).                   |
 | `ETHOL_HEALTH_ADDR`          | No       | `""`    | Optional local health endpoint address, e.g. `127.0.0.1:8080`.                                  |
 | `ETHOL_AUTO_PRESENCE`        | No       | `false` | Enables automated attendance scanning and submission (`true`, `1`, `yes`). Disabled by default. |
 
@@ -75,6 +79,9 @@ You can control the application using command line flags:
 | `--telegram-chat-id`            | None                 | Telegram chat ID.                                                     |
 | `--telegram-command-thread-id`  | `0`                  | Forum topic thread ID where bot commands are accepted.                |
 | `--telegram-notif-thread-id`    | `0`                  | Forum topic thread ID where notifications are sent.                   |
+| `--discord-token`               | None                 | Discord bot token.                                                    |
+| `--discord-channel-id`          | None                 | Discord channel ID (snowflake).                                       |
+| `--discord-prefix`              | `!`                  | Discord command prefix.                                               |
 | `--state`                       | `attended_keys.json` | Path to the JSON state file.                                          |
 | `--once`             | `false`              | Run a single scan pass and exit immediately.                          |
 | `--concurrency`      | `4`                  | Number of worker goroutines for course checks.                        |

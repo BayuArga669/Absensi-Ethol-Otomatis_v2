@@ -25,7 +25,10 @@ This document describes each module in the `internal/ethol` package.
 | `debug.go` | Handles the `/debug` Telegram command, reporting runtime diagnostics. |
 | `log.go` | Formats colored, neat CLI log output for `slog`. |
 | `state.go` | Persists attendance keys and records to disk atomically. |
+| `notifier.go` | Defines the shared `Notifier` interface, `MultiNotifier` fan-out, and shared alert formatters. |
 | `telegram.go` | Sends messages and polls updates using the Telegram Bot API. |
+| `discord.go` | Sends Discord Markdown alerts/files via REST v10 and listens for commands via Gateway WebSocket. |
+| `discord_types.go` | Defines Discord Gateway and REST payload structs. |
 
 ---
 
@@ -332,3 +335,15 @@ Pushes proactive Telegram reminders for upcoming classes and task deadlines.
 - `(re *ReminderEngine) CheckOnce(ctx context.Context) int`: Sends due reminders and returns the count. Classes starting within 15 minutes and tasks due within 24 hours are notified once.
 
 Sent keys are deduplicated in memory and expire after 48 hours.
+
+---
+
+## 14. Notifier Abstraction & Discord Bot (`notifier.go`, `discord.go`, `discord_types.go`)
+
+Supports standalone or simultaneous Telegram and Discord notifications and two-way commands.
+
+### Key Types
+
+- `Notifier`: Common interface implemented by `TelegramNotifier`, `DiscordNotifier`, and `MultiNotifier`.
+- `MultiNotifier`: Fan-out dispatcher created by `CombineNotifiers(...)` when both Telegram and Discord are configured.
+- `DiscordNotifier`: Connects to Discord Gateway v10 over WebSocket (`golang.org/x/net/websocket`) for `MESSAGE_CREATE` commands (`!cmd`, `@Bot cmd`, `/cmd`, or plain text aliases) and sends Markdown-converted replies and CSV attachments over Discord REST API v10.

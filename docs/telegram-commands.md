@@ -114,9 +114,21 @@ Additionally, all bot commands support human-friendly text aliases (with or with
 
 ## Proactive Reminders
 
-When Telegram is configured, the daemon polls the schedule and task list every 5 minutes and pushes reminders automatically:
+When Telegram and/or Discord is configured, the daemon polls the schedule and task list every 5 minutes and pushes reminders automatically:
 
 - **Class start:** sent when a class begins within 15 minutes.
 - **Task deadline:** sent when a pending assignment is due within 24 hours.
+
+---
+
+## Discord Bot Support
+
+All commands above (including CSV `/export`) and proactive alerts also work in Discord when `DISCORD_TOKEN` and `DISCORD_CHANNEL_ID` are set:
+
+- **Invocation styles:** Prefix commands (default `!status`, `!jadwal`, `!export`), bot mentions (`@Bot status`, `@Bot !jadwal`), slash-prefixed text (`/status`), or plain aliases (`jadwal`, `tugas`, `rekap`, `ping`).
+- **Privacy & channel alerts:** Discord replies omit personal student identity (`Pengguna`, `/whoami`, CAS user info) and hide internal auto-presence controls (`/check`, `/today`, `/pause`, `/resume`, scan statistics) while keeping background attendance functioning silently; active-presence notifications ping `@everyone`.
+- **Channel & user authorization:** Server channel commands require matching `DISCORD_CHANNEL_ID`; when `DISCORD_ALLOWED_USER_IDS` is set, only listed Discord user IDs are accepted (both in the channel and via DM).
+- **Formatting:** ETHOL HTML responses are automatically converted to Discord Markdown and split into chunks under 2,000 characters.
+- **Developer Portal requirement:** Enable **Message Content Intent** under Bot settings so the bot can read prefix and alias messages in server channels.
 
 Each reminder is delivered once; sent keys are deduplicated in memory and expire after 48 hours.

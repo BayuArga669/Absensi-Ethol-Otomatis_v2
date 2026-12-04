@@ -11,7 +11,7 @@ The software does these tasks:
 - It finds the active courses for the current semester.
 - It monitors course attendance sessions.
 - It sends attendance codes when sessions become active.
-- It sends status updates to a Telegram chat.
+- It sends status updates and accepts interactive commands over Telegram and/or Discord.
 
 ## Document List
 

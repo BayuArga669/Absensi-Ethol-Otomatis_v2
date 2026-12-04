@@ -10,8 +10,8 @@ Lightweight, high-performance automated attendance daemon for E-THOL PENS.
   - `Background Sweep` (outside class windows): scans every 15m across all courses for ad-hoc sessions
 - **Concurrent Scanning**: Worker pool probes courses in parallel (<1.5s/cycle)
 - **Zero Loss Persistence**: Atomic state updates (`attended_keys.json`) prevent duplicate attendance
-- **Telegram Bot & Alerts**: Notifications on attendance, interactive commands (`/status`, `/check`, `/ping`, `/help`), and optional forum supergroup topic routing
-- **Zero Heavy Dependencies**: Pure Go stdlib + streaming HTML tokenizer
+- **Telegram & Discord Bots**: Dual-backend alerts (simultaneous or standalone), interactive commands (`/status`, `!status`, `/check`, `/jadwal`, `/export`, etc.), and optional Telegram forum topic routing
+- **Zero Heavy Dependencies**: Pure Go stdlib + `golang.org/x/net` (streaming HTML tokenizer + WebSocket)
 
 ---
 
@@ -46,6 +46,12 @@ TELEGRAM_NOTIF_THREAD_ID=
 # Authorized Telegram user IDs, comma-separated. Required for group chats.
 TELEGRAM_ALLOWED_USER_IDS=
 
+# Optional: Discord Bot (leave empty to disable; works standalone or alongside Telegram)
+DISCORD_TOKEN=
+DISCORD_CHANNEL_ID=
+DISCORD_ALLOWED_USER_IDS=
+DISCORD_PREFIX=
+
 # Optional: Auto-presence (set to "true" or "1" to enable; disabled by default)
 ETHOL_AUTO_PRESENCE=
 
@@ -59,11 +65,15 @@ ETHOL_HEALTH_ADDR=
 | ----------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------- |
 | `ETHOL_EMAIL`                 | **Yes**  | `""`    | PENS CAS student email or NRP username                                                      |
 | `ETHOL_PASSWORD`              | **Yes**  | `""`    | PENS CAS SSO account password                                                               |
-| `TELEGRAM_TOKEN`              | No       | `""`    | Bot token from [@BotFather](https://t.me/BotFather) (leaves bot disabled if empty)           |
+| `TELEGRAM_TOKEN`              | No       | `""`    | Bot token from [@BotFather](https://t.me/BotFather) (leaves Telegram disabled if empty)     |
 | `TELEGRAM_CHAT_ID`            | No       | `""`    | Authorized user ID, group ID, or forum supergroup ID (`-100...`)                            |
 | `TELEGRAM_COMMAND_THREAD_ID`  | No       | `0`     | Forum topic thread ID where bot commands are accepted (`0` = general chat)                 |
 | `TELEGRAM_NOTIF_THREAD_ID`    | No       | `0`     | Forum topic thread ID where attendance alerts are sent (`0` = general chat)                 |
 | `TELEGRAM_ALLOWED_USER_IDS`   | No       | `""`    | Comma-separated Telegram user IDs allowed to run commands; required for group chats         |
+| `DISCORD_TOKEN`               | No       | `""`    | Discord Bot token (leaves Discord disabled if empty; requires Message Content Intent)       |
+| `DISCORD_CHANNEL_ID`          | No       | `""`    | Discord channel ID (snowflake) for alerts and commands                                      |
+| `DISCORD_ALLOWED_USER_IDS`    | No       | `""`    | Comma-separated Discord user IDs allowed to run commands (recommended for server channels)  |
+| `DISCORD_PREFIX`              | No       | `"!"`   | Command prefix for Discord text commands (e.g. `!status`, `!jadwal`)                       |
 | `ETHOL_AUTO_PRESENCE`         | No       | `false` | Enable automated presence scanning and submission (`true`, `1`, `yes`)                      |
 | `ETHOL_HEALTH_ADDR`            | No       | `""`    | Optional local health endpoint address, such as `127.0.0.1:8080`                             |
 
@@ -106,6 +116,9 @@ go test -v ./...
 | `-telegram-chat-id`           | `""`                 | Telegram chat ID override                          |
 | `-telegram-command-thread-id` | `0`                  | Telegram forum topic thread ID for commands        |
 | `-telegram-notif-thread-id`   | `0`                  | Telegram forum topic thread ID for alerts          |
+| `-discord-token`              | `""`                 | Discord bot token override                         |
+| `-discord-channel-id`         | `""`                 | Discord channel ID override                        |
+| `-discord-prefix`             | `""`                 | Discord command prefix override (default `!`)      |
 | `-state`                      | `attended_keys.json` | Path to state persistence file                     |
 | `-concurrency`                | `4`                  | Number of concurrent course probe workers          |
 | `-once`                       | `false`              | Run single scan pass and exit                      |
